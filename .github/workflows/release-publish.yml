@@ -3,9 +3,9 @@ on:
   workflow_dispatch:
     inputs:
       expected_digest:
-        description: Exact authorized OCI manifest digest
+        description: Optional expected OCI manifest digest (verification only)
         type: string
-        required: true
+        required: false
 permissions: {}
 concurrency:
   group: gateway-stable-runtime-publication
@@ -41,8 +41,13 @@ jobs:
           set -euo pipefail
           repository=ghcr.io/hyperme-sh/hypermesh-gateway/runtime
           [[ "$VERSION_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
-          [[ "$EXPECTED_DIGEST" =~ ^sha256:[0-9a-f]{64}$ && "$SOURCE_REVISION" =~ ^[0-9a-f]{40}$ ]]
-          test "$ADMITTED_IMAGE" = "$repository@$EXPECTED_DIGEST"
+          digest=${ADMITTED_IMAGE#"$repository@"}
+          [[ "$ADMITTED_IMAGE" == "$repository@$digest" && "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          [[ "$SOURCE_REVISION" =~ ^[0-9a-f]{40}$ ]]
+          if [[ -n "$EXPECTED_DIGEST" && "$EXPECTED_DIGEST" != "$digest" ]]; then
+            echo 'Supplied digest differs from the admitted Gateway manifest' >&2
+            exit 1
+          fi
 
           export DOCKER_CONFIG=$(mktemp -d "$RUNNER_TEMP/gateway-stable-login.XXXXXX")
           trap 'rm -rf -- "$DOCKER_CONFIG"' EXIT
@@ -60,5 +65,5 @@ jobs:
             exit 1
           fi
           resolved=$(docker buildx imagetools inspect "$target" --format '{{ .Manifest.Digest }}')
-          test "$resolved" = "$EXPECTED_DIGEST"
+          test "$resolved" = "$digest"
           printf '%s identifies %s from %s\n' "$target" "$resolved" "$SOURCE_REVISION" >> "$GITHUB_STEP_SUMMARY"

@@ -16,10 +16,11 @@ from main with the exact version before requesting the stable source tag. For
 `v0.2.0` release. It verifies both images and compares their OpenAPI contracts
 with the declared version normalized. A stable tag push repeats the check.
 
-Dispatch `release-publish.yml` on the authorized stable tag with the approved
-OCI manifest digest. It repeats admission on that tag, verifies the image
-revision and copies the manifest byte-for-byte to the GHCR version tag. An
-existing matching tag can be verified again. Production ACR publication and
+Dispatch `release-publish.yml` on the authorized stable tag. It repeats
+admission on that tag, uses the OCI manifest tied to the declared qualification
+run, verifies the image revision and copies the manifest byte-for-byte to the
+GHCR version tag. An optional `expected_digest` must match the qualified
+manifest. An existing matching tag can be verified again. Production ACR publication and
 the production channel use the existing Infra ownership and require separate
 authorization.
 
