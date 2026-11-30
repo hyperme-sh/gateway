@@ -22,8 +22,8 @@ def test_registry_publisher_uses_the_existing_release_runner_policy():
     registry = (WORKFLOWS / "publish-azure-runtime.yml").read_text()
     stable = (WORKFLOWS / "release-publish.yml").read_text()
     find_runner = r"^    runs-on: .*$"
-    assert re.findall(find_runner, registry, re.M) == re.findall(find_runner, stable, re.M)
-    assert len(re.findall(find_runner, registry, re.M)) == 1
+    registry_runner, = re.findall(find_runner, registry, re.M)
+    assert re.findall(find_runner, stable, re.M) == [registry_runner, registry_runner]
 
 
 @pytest.mark.parametrize("verify_only", (True, False))
