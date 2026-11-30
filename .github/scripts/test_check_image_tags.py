@@ -10,8 +10,8 @@ DIGEST = "sha256:" + "a" * 64
 
 
 def matching_lines(selector, text):
-    return [number for number, value in CHECKER[selector](text.splitlines())
-            if CHECKER["DIGEST"].search(value)]
+    return sorted(number for number, value in CHECKER[selector](text.splitlines())
+                  if CHECKER["DIGEST"].search(value))
 
 
 class ImageSelectorTests(unittest.TestCase):
@@ -21,12 +21,15 @@ class ImageSelectorTests(unittest.TestCase):
             f"# FROM python@{DIGEST}",
             f"LABEL org.opencontainers.image.base.digest={DIGEST}",
             f"ARG BASE=python:3.13@{DIGEST}",
+            f"ARG RECORDED_DIGEST={DIGEST}",
+            "FROM ${BASE}",
             "FROM --platform=$TARGETPLATFORM \\",
             f"    python@{DIGEST}",
             f"COPY --from=registry.example/uv@{DIGEST} /uv /bin/uv",
             "COPY --from=build /app /app",
+            f"RUN --mount=type=cache,target=/temp echo {DIGEST}",
         ]
-        self.assertEqual(matching_lines("docker_selectors", "\n".join(lines)), [4, 5, 7])
+        self.assertEqual(matching_lines("docker_selectors", "\n".join(lines)), [4, 7, 9])
 
     def test_yaml_selectors(self):
         lines = [
@@ -44,8 +47,9 @@ class ImageSelectorTests(unittest.TestCase):
             "    - uses: actions/checkout@0123456789abcdef0123456789abcdef01234567",
             f"    image: {DIGEST}",
             f"    container: {{ image: python:3.13, env: {{ RECORD: '{DIGEST}' }} }}",
+            "    image: ghcr.io/${{ format('{0}/{1}', github.repository_owner, 'runtime') }}@" + DIGEST,
         ]
-        self.assertEqual(matching_lines("yaml_selectors", "\n".join(lines)), [5, 8, 10, 11, 13])
+        self.assertEqual(matching_lines("yaml_selectors", "\n".join(lines)), [5, 8, 10, 11, 13, 15])
 
 
 if __name__ == "__main__":

@@ -8,13 +8,18 @@ import sys
 
 
 DIGEST = re.compile(r"(?:@sha256:|(?<![\w:])sha256:[a-f0-9]{64}\b)", re.IGNORECASE)
-DOCKER_IMAGE = re.compile(r"^[ \t]*(?:from\s|(?:copy|add|run)\s.*?--(?:from|mount)\b|arg\s)", re.IGNORECASE)
+DOCKER_FROM = re.compile(r"^FROM\s+(?:--\S+\s+)*(\S+)", re.IGNORECASE)
+DOCKER_TRANSFER = re.compile(r"^(?:COPY|ADD)\s+(?:--\S+\s+)*?--from(?:=|\s+)([^\s]+)", re.IGNORECASE)
+DOCKER_RUN = re.compile(r"^RUN\s+((?:--\S+\s+)+)", re.IGNORECASE)
+DOCKER_ARG = re.compile(r"^ARG\s+(\w+)=(.+)", re.IGNORECASE)
+VARIABLE = re.compile(r"\$\{?([A-Za-z_][A-Za-z0-9_]*)")
+INTERPOLATION = re.compile(r"\$\{\{.*?\}\}|\$\{[^}]*\}")
 YAML_KEY = r"""["']?(image|container|uses)["']?[ \t]*:[ \t]*"""
 BLOCK_KEY = re.compile(r"^[ \t]*(?:-[ \t]+)?" + YAML_KEY, re.IGNORECASE)
 FLOW_KEY = re.compile(r"[{,][ \t]*" + YAML_KEY, re.IGNORECASE)
 
 
-def docker_selectors(lines):
+def docker_instructions(lines):
     start = 1
     instruction = ""
     for number, line in enumerate(lines, 1):
@@ -25,10 +30,38 @@ def docker_selectors(lines):
         if line.rstrip().endswith("\\"):
             instruction += line.rstrip()[:-1] + " "
             continue
-        instruction += line
-        if DOCKER_IMAGE.match(instruction):
-            yield start, instruction
+        yield start, (instruction + line).strip()
         instruction = ""
+
+
+def docker_image_operands(instruction):
+    if source := DOCKER_FROM.match(instruction) or DOCKER_TRANSFER.match(instruction):
+        yield source[1]
+    elif run := DOCKER_RUN.match(instruction):
+        for flag in run[1].split():
+            if flag.startswith("--mount="):
+                options = dict(part.split("=", 1) for part in flag[8:].split(",") if "=" in part)
+                if value := options.get("from"):
+                    yield value
+
+
+def docker_selectors(lines):
+    arguments = []
+    variables = set()
+    for number, instruction in docker_instructions(lines):
+        if argument := DOCKER_ARG.match(instruction):
+            arguments.append((number, *argument.groups()))
+        for value in docker_image_operands(instruction):
+            variables.update(VARIABLE.findall(value))
+            yield number, value
+    while True:
+        referenced = {name for _, key, value in arguments if key in variables for name in VARIABLE.findall(value)}
+        if referenced <= variables:
+            break
+        variables.update(referenced)
+    for number, name, value in arguments:
+        if name in variables:
+            yield number, value
 
 
 def yaml_selectors(lines):
@@ -51,7 +84,10 @@ def yaml_selectors(lines):
                     if len(next_line) - len(content) > indent and not BLOCK_KEY.match(next_line):
                         value = content
                     break
-            value = value.split(",", 1)[0].lstrip("\"'")
+            if match.re is FLOW_KEY:
+                value = INTERPOLATION.sub(lambda part: part[0].replace(",", " "), value)
+                value = value.split(",", 1)[0]
+            value = value.lstrip("\"'")
             if key != "uses" or value.startswith("docker://"):
                 yield index + 1, value
 
