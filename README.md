@@ -135,7 +135,7 @@ The server listens on `HOST` (default `0.0.0.0`) and `PORT` (default `8000`).
 
 ### Control plane and WireGuard
 
-Before startup, provide `HYPERMESH_TICKET_ED25519_PUBLIC_KEY` as a base64 32-byte public key. Gateway never receives the Plane signing private key. Gateway admits only Ed25519-signed lease tickets.
+Before startup, provide `HYPERMESH_TICKET_ED25519_PUBLIC_KEY` as a base64 32-byte public key. Gateway never receives the Plane signing private key. Gateway admits only Ed25519-signed lease tickets and refuses to start with the former shared-key or overlap settings.
 
 Mount durable private storage at `/var/lib/hypermesh-gateway` or set `HYPERMESH_WG_PRIVATE_KEY_FILE` to an absolute path on durable storage. Gateway creates a mode-0600 WireGuard identity and sends only its public key to Plane. Upgrade Gateway before Plane: it retains the old assigned identity locally while the old response is available. A missing local key for existing public assignments fails closed instead of rotating the identity. The public-only Plane advertises `X-Hypermesh-Gateway-Key-Custody: public-v1`; registration uses authenticated `POST /api/v1/hypermesh/gateway/wireguard`. Conflicting assignments or public-key registration fail before peers are applied.
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import sys
 import uuid
 
 import pytest
@@ -14,10 +15,11 @@ from hypermesh_gateway_service.control_plane import FakeControlPlane, GatewayTun
 from hypermesh_gateway_service.tenants import MARKETPLACE_TENANT_ID
 
 
-_TICKET_PRIVATE_KEY = Ed25519PrivateKey.generate()
+_TICKET_PRIVATE_KEY = None
 
 
 def sign_test_ticket(claims):
+    assert _TICKET_PRIVATE_KEY is not None
     return issue_ticket(claims, private_key=_TICKET_PRIVATE_KEY)
 
 
@@ -103,6 +105,8 @@ async def http_client(app, tenant_id):
 
 @pytest.fixture(autouse=True)
 def _ticket_verifier_fixture(monkeypatch, tmp_path_factory):
-    public_key = _TICKET_PRIVATE_KEY.public_key().public_bytes_raw()
+    private_key = Ed25519PrivateKey.generate()
+    monkeypatch.setattr(sys.modules[__name__], "_TICKET_PRIVATE_KEY", private_key)
+    public_key = private_key.public_key().public_bytes_raw()
     monkeypatch.setenv("HYPERMESH_TICKET_ED25519_PUBLIC_KEY", base64.b64encode(public_key).decode())
     monkeypatch.setenv("HYPERMESH_WG_PRIVATE_KEY_FILE", str(tmp_path_factory.mktemp("gateway-key") / "private"))

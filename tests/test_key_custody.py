@@ -42,8 +42,6 @@ def test_new_plane_cannot_supply_private_key_or_replace_lost_existing_identity()
 
 def test_public_only_verifier_cannot_sign_and_refuses_legacy(monkeypatch):
     private=Ed25519PrivateKey.generate(); public=private.public_key()
-    monkeypatch.setenv('HYPERMESH_TICKET_HMAC_KEY', 'legacy-unit-key')
-    monkeypatch.setenv('HYPERMESH_TICKET_HMAC_ACCEPT_UNTIL', '2099-01-01T00:00:00Z')
     monkeypatch.setenv('HYPERMESH_TICKET_ED25519_PUBLIC_KEY',base64.b64encode(public.public_bytes(Encoding.Raw,PublicFormat.Raw)).decode())
     validate_verifier()
     now=datetime.now(UTC); fact=TicketClaims(uuid.uuid4(),uuid.uuid4(),uuid.uuid4(),'10.77.0.2/32','active',now+timedelta(minutes=5),tenant_id=uuid.uuid4())
@@ -51,9 +49,18 @@ def test_public_only_verifier_cannot_sign_and_refuses_legacy(monkeypatch):
     assert honor_ticket(token, gateway_id=fact.gateway_id).lease_id == fact.lease_id
     with pytest.raises(TicketError):
         issue_ticket(fact, private_key=public)
+    monkeypatch.setenv('HYPERMESH_TICKET_HMAC_KEY', 'legacy-unit-key')
+    monkeypatch.setenv('HYPERMESH_TICKET_HMAC_ACCEPT_UNTIL', '2099-01-01T00:00:00Z')
     legacy=issue_ticket(fact,key=b'legacy-unit-key')
     with pytest.raises(TicketNotReady):
         honor_ticket(legacy, gateway_id=fact.gateway_id, now=now)
+
+
+@pytest.mark.parametrize("name", ["HYPERMESH_TICKET_HMAC_KEY", "HYPERMESH_TICKET_HMAC_ACCEPT_UNTIL"])
+def test_gateway_refuses_legacy_ticket_settings_at_startup(monkeypatch, name):
+    monkeypatch.setenv(name, "")
+    with pytest.raises(ValueError, match="Remove legacy ticket verification"):
+        validate_verifier()
 
 
 @pytest.mark.parametrize('name',['HYPERMESH_TICKET_ED25519_PRIVATE_KEY','HYPERMESH_TICKET_ED25519_PRIVATE_KEY_FILE','HYPERMESH_DEV'])

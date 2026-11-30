@@ -13,6 +13,11 @@ def validate_verifier():
         "HYPERMESH_DEV",
     )):
         raise ValueError("Gateway must not hold a ticket signing key or development fallback")
+    if any(name in os.environ for name in (
+        "HYPERMESH_TICKET_HMAC_KEY",
+        "HYPERMESH_TICKET_HMAC_ACCEPT_UNTIL",
+    )):
+        raise ValueError("Remove legacy ticket verification settings")
     public = os.environ.get("HYPERMESH_TICKET_ED25519_PUBLIC_KEY")
     if not public:
         raise ValueError("Ticket verification public key is required")

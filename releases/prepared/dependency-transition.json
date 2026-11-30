@@ -181,7 +181,7 @@
       "regression_test": "tests/test_key_custody.py; tests/test_hypermesh_gateway.py; tests/test_wireguard_host.py"
     },
     "hypermesh_gateway_service/ticket_verifier.py": {
-      "sha256": "f0a3edcee47745ffd44d9f94c731adda5a28c407835d6a77c56f12684c2a8b34",
+      "sha256": "f11e28f2a204a893c669e695fbfa95bdc64bee82ae685ea9be452e063d9d45b9",
       "reason": "Public ticket verification and durable local WireGuard key custody with compatible public registration. Enforce Ed25519-only ticket admission and public-key custody.",
       "regression_test": "tests/test_key_custody.py; tests/test_hypermesh_gateway.py; tests/test_key_custody.py"
     },
