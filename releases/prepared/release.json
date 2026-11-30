@@ -5,11 +5,11 @@
     "hypermesh-gateway": {
       "version": "0.2.1",
       "contract": "contract.json",
-      "contract_sha256": "eb79d77a34a2effbbd0cf5732999fbe3a3b213cf270837ed6363012e6d1dd5b3",
+      "contract_sha256": "73f657058d2302961a3d802495f5632aa1fdd77468a382c05721732ea18ec37d",
       "artifact": {
         "kind": "package",
-        "uri": "urn:sha256:06c744823848696252aa1952cbf2d9eb1830da1d24618624c4f0633dd30a0daa",
-        "sha256": "06c744823848696252aa1952cbf2d9eb1830da1d24618624c4f0633dd30a0daa"
+        "uri": "urn:sha256:cd021780044d61e1041675de840980e16c5fba9e9998c467ad7df4da3a0547fc",
+        "sha256": "cd021780044d61e1041675de840980e16c5fba9e9998c467ad7df4da3a0547fc"
       }
     }
   }

@@ -27,7 +27,7 @@ from hypermesh_gateway_service.errors import (
     instance_not_ready_body,
     openai_error_body,
 )
-from hypermesh_gateway_service.control_plane import ControlPlane, resolve_control_plane
+from hypermesh_gateway_service.control_plane import ControlPlane, HttpControlPlane, resolve_control_plane
 from hypermesh_gateway_service.inbox import ApprovalInbox, resolve_approval_inbox
 from hypermesh_gateway_service.metrics import MeterQueue, resolve_meter_queue
 from hypermesh_gateway_service.quota import ChatQuota, resolve_chat_quota
@@ -96,6 +96,8 @@ def create_app(
         configure_logging()
         app.state.control_plane = resolve_control_plane(control_plane)
         async with AsyncExitStack() as owners:
+            if control_plane is None and isinstance(app.state.control_plane, HttpControlPlane):
+                owners.push_async_callback(app.state.control_plane.close)
             await owners.enter_async_context(open_phone_peers(app.state))
             from hypermesh_gateway_service.account_ledger import resolve_ledger
             app.state.account_ledger = await asyncio.to_thread(resolve_ledger)
@@ -116,6 +118,7 @@ def create_app(
                 await app.state.trusted_meter.start()
                 owners.push_async_callback(app.state.trusted_meter.close)
             app.state.chat_quota = chat_quota or resolve_chat_quota()
+            app.state.run_control_quota = ChatQuota()
             app.state.classifier = classifier or resolve_classifier()
             app.state.approval_inbox = resolve_approval_inbox(approval_inbox)
             app.state.safety_classifier = safety_classifier or resolve_safety_classifier()

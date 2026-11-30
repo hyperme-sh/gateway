@@ -37,6 +37,7 @@ from hypermesh_gateway_service.errors import (
     no_active_lease_message,
 )
 from hypermesh_gateway_service.posture import require_chat_posture
+from hypermesh_gateway_service.quota import QuotaExceeded
 from hypermesh_gateway_service.route_resolve import (
     KeyPolicy,
     LeaseNotOwned,
@@ -1248,6 +1249,13 @@ def _respond(
     return JSONResponse(status_code=http_status, content=body)
 
 
+def _allow_run_control(request, lease_id):
+    try:
+        request.app.state.run_control_quota.allow(lease_id)
+    except QuotaExceeded:
+        raise DoorError(429, "Lease run control is rate limited.", "run_control_rate_limited") from None
+
+
 async def _apply_run_action(plane, call, verb, args):
     _parse(_Empty, args)
     try:
@@ -1286,6 +1294,7 @@ async def post_verb(request: Request, body: VerbRequest) -> JSONResponse:
     command_id = str(uuid.uuid4())
     try:
         if spec.verb in RUN_ACTIONS:
+            _allow_run_control(request, call.lease_id)
             result = await _apply_run_action(request.app.state.control_plane, call, spec.verb, body.args)
         else:
             result = _apply(
@@ -1362,7 +1371,10 @@ async def get_session(
         # do not report an unrelated fallback lease as the caller's chat route.
         call = await _open_verb(request, lease_id=lease_id, model=None)
         selected = None
-    run = await read_run_state(request.app.state.control_plane, call.tenant_id, selected) if selected is not None else None
+    run = None
+    if selected is not None:
+        _allow_run_control(request, selected)
+        run = await read_run_state(request.app.state.control_plane, call.tenant_id, selected)
     return _session_view(
         call.store,
         tenant_id=call.tenant_id,

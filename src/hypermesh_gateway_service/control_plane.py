@@ -6,6 +6,7 @@ current lease run control from Plane before forwarding new work.
 
 from __future__ import annotations
 
+import asyncio
 import os
 import uuid
 from dataclasses import dataclass, field
@@ -101,6 +102,13 @@ class HttpControlPlane:
             raise ValueError("Gateway service credential required")
         self._base = base_url.rstrip("/")
         self._secret = service_secret
+        self._run_slots = asyncio.BoundedSemaphore(16)
+        self._run_client: httpx.AsyncClient | None = None
+
+    async def close(self):
+        if self._run_client is not None:
+            await self._run_client.aclose()
+            self._run_client = None
 
     def _headers(self, tenant_id: uuid.UUID) -> dict[str, str]:
         return {
@@ -111,11 +119,19 @@ class HttpControlPlane:
     async def _lease_run_control(self, tenant_id, lease_id, action=None):
         url = f"{self._base}/api/v1/hypermesh/gateway/leases/{lease_id}/control"
         headers = self._headers(tenant_id)
-        async with httpx.AsyncClient(timeout=5, trust_env=False, follow_redirects=False) as client:
-            response = (
-                await client.get(url, headers=headers) if action is None else
-                await client.put(url, headers=headers, json={"action": action})
-            )
+        if self._run_slots.locked():
+            raise httpx.PoolTimeout("Plane lease run control is at capacity")
+        async with self._run_slots:
+            if self._run_client is None:
+                self._run_client = httpx.AsyncClient(
+                    timeout=5, trust_env=False, follow_redirects=False,
+                    limits=httpx.Limits(max_connections=16, max_keepalive_connections=16),
+                )
+            client = self._run_client
+            if action is None:
+                response = await client.get(url, headers=headers)
+            else:
+                response = await client.put(url, headers=headers, json={"action": action})
         if action is not None and response.status_code == 409:
             raise RunControlConflict()
         response.raise_for_status()

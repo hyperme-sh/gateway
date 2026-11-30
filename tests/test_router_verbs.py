@@ -920,3 +920,26 @@ async def test_pause_is_visible_to_a_second_gateway_replica(
             assert (await _chat(second, headers, lease)).status_code == 200
             assert len(seen) == 1
         await replica.state.runtime_client.aclose()
+
+
+async def test_run_control_limits_apply_before_plane_calls(http_client, app, tenant_headers, tenant_id, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from hypermesh_gateway_service.quota import ChatQuota
+
+    lease = uuid.uuid4()
+    _plant(app, tenant_id, lease)
+    headers = _renter(tenant_headers)
+    plane = app.state.control_plane
+    read = AsyncMock(return_value="running")
+    write = AsyncMock(return_value="paused")
+    monkeypatch.setattr(plane, "lease_run_state", read)
+    monkeypatch.setattr(plane, "apply_run_action", write)
+    app.state.run_control_quota = ChatQuota(rate_limit=1)
+    app.state.chat_quota = ChatQuota(rate_limit=1)
+    app.state.chat_quota.allow(lease)
+    assert (await _chat(http_client, headers, lease)).status_code == 429
+    read.assert_not_awaited()
+    assert (await _verb(http_client, headers, "pause", lease_id=lease)).status_code == 200
+    assert (await _verb(http_client, headers, "pause", lease_id=lease)).status_code == 429
+    assert write.await_count == 1

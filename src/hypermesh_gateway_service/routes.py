@@ -1072,9 +1072,9 @@ async def _chat(request: Request, body: ChatCompletionRequest) -> StreamingRespo
         )
         raise instance_not_ready(reason) from exc
     _bind_renter_to_ticket(request, grant, claims, tenant_id, cache)
+    _require_door_capacity(request, lease_id)
     await _gate_router_run(request, tenant_id, lease_id)
     body = _router_body(request, grant, tenant_id, body)
-    _require_door_capacity(request, lease_id)
     await _screen(
         request, body, tenant_id=tenant_id, lease_id=lease_id, subject=grant.subject, door="chat"
     )
@@ -1307,9 +1307,9 @@ async def _ir_chat(request: Request, body: ChatCompletionRequest):
         )
         raise instance_not_ready(reason) from exc
     _bind_auditor_to_ticket(request, grant, claims, tenant_id, cache)
+    _require_door_capacity(request, lease_id)
     await _gate_router_run(request, tenant_id, lease_id)
     body = _router_body(request, grant, tenant_id, body)
-    _require_door_capacity(request, lease_id)
     await _screen(
         request, body, tenant_id=tenant_id, lease_id=lease_id, subject=grant.subject, door="ir"
     )
