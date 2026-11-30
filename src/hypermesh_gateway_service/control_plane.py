@@ -1,7 +1,7 @@
 """HTTPS hop to spanopticon with hm_gw_. Pull tickets/tunnels, post metrics.
 
-This is not the chat path. After a ticket is issued, chat uses the cached
-signed ticket and the standing WG peer. No WebSocket, no gateway mesh.
+Chat uses the cached signed ticket and standing WireGuard peer. It reads the
+current lease run control from Plane before forwarding new work.
 """
 
 from __future__ import annotations
@@ -54,12 +54,24 @@ class GatewayTunnel:
     client_address: str
 
 
+class RunControlConflict(Exception):
+    pass
+
+
+RUN_ACTIONS = {"pause": "paused", "drain": "draining", "resume": "running", "cancel": "cancelled"}
+
+
 class ControlPlane(Protocol):
     async def gateway_identity(self, tenant_id: uuid.UUID) -> uuid.UUID: ...
 
     async def admit_batch(self, tenant_id, lease_id, batch_id, meters, *, gateway_id): ...
 
     async def post_reading(self, tenant_id, lease_id, payload): ...
+
+
+    async def lease_run_state(self, tenant_id: uuid.UUID, lease_id: uuid.UUID) -> str: ...
+
+    async def apply_run_action(self, tenant_id: uuid.UUID, lease_id: uuid.UUID, action: str) -> str: ...
 
 
     async def list_tunnels(self, tenant_id: uuid.UUID) -> list[GatewayTunnel]: ...
@@ -95,6 +107,31 @@ class HttpControlPlane:
             "Authorization": f"Bearer {self._secret}",
             "X-Tenant-ID": str(tenant_id),
         }
+
+    async def _lease_run_control(self, tenant_id, lease_id, action=None):
+        url = f"{self._base}/api/v1/hypermesh/gateway/leases/{lease_id}/control"
+        headers = self._headers(tenant_id)
+        async with httpx.AsyncClient(timeout=5, trust_env=False, follow_redirects=False) as client:
+            response = (
+                await client.get(url, headers=headers) if action is None else
+                await client.put(url, headers=headers, json={"action": action})
+            )
+        if action is not None and response.status_code == 409:
+            raise RunControlConflict()
+        response.raise_for_status()
+        try:
+            state = response.json()["state"]
+        except (ValueError, KeyError, TypeError) as exc:
+            raise ValueError("Plane lease run state is invalid") from exc
+        if state not in RUN_ACTIONS.values() or (action is not None and state != RUN_ACTIONS[action]):
+            raise ValueError("Plane lease run state is invalid")
+        return state
+
+    async def lease_run_state(self, tenant_id, lease_id):
+        return await self._lease_run_control(tenant_id, lease_id)
+
+    async def apply_run_action(self, tenant_id, lease_id, action):
+        return await self._lease_run_control(tenant_id, lease_id, action)
 
     async def gateway_identity(self, tenant_id: uuid.UUID) -> uuid.UUID:
         async with httpx.AsyncClient(
@@ -350,6 +387,7 @@ class FakeControlPlane:
         tunnels: list[GatewayTunnel] | None = None,
         service_secret: str = "hm_gw_test",
     ) -> None:
+        self.run_states: dict[tuple[uuid.UUID, uuid.UUID], str] = {}
         self.gateway_id = None
         self.leases = leases or {}
         self.tunnels = tunnels or []
@@ -366,6 +404,17 @@ class FakeControlPlane:
         self.key_index: list[KeyIndexEntry] = []
         self.safety_flags: list[Any] = []
         self.fail_safety_flags = False
+
+    async def lease_run_state(self, tenant_id, lease_id):
+        return self.run_states.get((tenant_id, lease_id), "running")
+
+    async def apply_run_action(self, tenant_id, lease_id, action):
+        current = await self.lease_run_state(tenant_id, lease_id)
+        if current == "cancelled" and action in {"pause", "drain"}:
+            raise RunControlConflict()
+        state = RUN_ACTIONS[action]
+        self.run_states[(tenant_id, lease_id)] = state
+        return state
 
     async def gateway_identity(self, tenant_id: uuid.UUID) -> uuid.UUID:
         if self.gateway_id is None:

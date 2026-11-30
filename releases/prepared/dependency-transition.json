@@ -40,9 +40,9 @@
   "consumer_adaptations": {
     "hypermesh_gateway_service/app.py": {
       "before_sha256": "34ff191285b498687225b5c7aa597e747530b15d7109879a36de7a77d1e269ec",
-      "after_sha256": "2066a6dcb2306baf38f5a6cadbf40659d3ec7d51f0e15310ed8fe57b6ab5af89",
-      "reason": "Recover original owner-anchored counts and archive interrupted history without restoring execution; preserve billing and drain fences. Add isolated AIuditor-authorized phone peers with bounded expiry and no host peer changes. Validate the retained WireGuard public identity before the Gateway listener becomes available.",
-      "regression_test": "tests/test_trusted_recovery.py; tests/test_trusted_meter.py; tests/test_trusted_transport.py; tests/test_digest_meters.py; tests/test_phone_mesh.py; tests/test_phone_kernel.py; tests/test_phone_routes.py; tests/test_key_custody.py"
+      "after_sha256": "b7feabe81ca877efd936811a0f780a7d96bb146797c155735dccf48e797cfe1f",
+      "reason": "Recover original owner-anchored counts and archive interrupted history without restoring execution; preserve billing and drain fences. Add isolated AIuditor-authorized phone peers with bounded expiry and no host peer changes. Validate the retained WireGuard public identity before the Gateway listener becomes available. Persist lease run-control state in Plane across replicas.",
+      "regression_test": "tests/test_trusted_recovery.py; tests/test_trusted_meter.py; tests/test_trusted_transport.py; tests/test_digest_meters.py; tests/test_phone_mesh.py; tests/test_phone_kernel.py; tests/test_phone_routes.py; tests/test_key_custody.py; tests/test_router_verbs.py"
     },
     "hypermesh_gateway_service/posture.py": {
       "before_sha256": "d4adb4ee599c64af597e2eec69ddb62a496f36dd619c02a686253475eab727ec",
@@ -58,9 +58,9 @@
     },
     "hypermesh_gateway_service/routes.py": {
       "before_sha256": "0c74b3e5ecd3cefe31a6475cecddf43bdcf571f932879b9d0c8be7b294ef5c92",
-      "after_sha256": "c47a954676abf7b4a0407117fb0dc7cea8e9894ab035b527b1cc51774dc2ad27",
-      "reason": "Recover original owner-anchored counts and archive interrupted history without restoring execution; preserve billing and drain fences. Refresh ticket and fingerprint authority through tunnel registration failures while retaining unchanged peer bindings. Report aggregate allocated and applied peer counts when reconciliation is incomplete. Refresh the authoritative ticket snapshot for a known tenant after a key index miss without waiting for tunnel registration. Support the host-managed WireGuard peer service without application key custody.",
-      "regression_test": "tests/test_trusted_recovery.py; tests/test_trusted_meter.py; tests/test_trusted_transport.py; tests/test_digest_meters.py; tests/test_hypermesh_gateway.py::test_refresh_known_tenants_pulls_keys_and_revocations_when_tunnels_fail; tests/test_wg_apply.py; tests/test_backlog_regressions.py::test_key_cache_miss_pulls_known_tenant_snapshot; tests/test_wireguard_host.py"
+      "after_sha256": "39930ce7863ee55b3739fae104b6632be5720f6363435d29b3a22136ba68d505",
+      "reason": "Recover original owner-anchored counts and archive interrupted history without restoring execution; preserve billing and drain fences. Refresh ticket and fingerprint authority through tunnel registration failures while retaining unchanged peer bindings. Report aggregate allocated and applied peer counts when reconciliation is incomplete. Refresh the authoritative ticket snapshot for a known tenant after a key index miss without waiting for tunnel registration. Support the host-managed WireGuard peer service without application key custody. Persist lease run-control state in Plane across replicas.",
+      "regression_test": "tests/test_trusted_recovery.py; tests/test_trusted_meter.py; tests/test_trusted_transport.py; tests/test_digest_meters.py; tests/test_hypermesh_gateway.py::test_refresh_known_tenants_pulls_keys_and_revocations_when_tunnels_fail; tests/test_wg_apply.py; tests/test_backlog_regressions.py::test_key_cache_miss_pulls_known_tenant_snapshot; tests/test_wireguard_host.py; tests/test_router_verbs.py"
     },
     "hypermesh_gateway_service/wg.py": {
       "before_sha256": "4b88a9dca504b011643c396bbdb5117e7224cebae87bb9b9209ff533c1221d0c",
@@ -70,9 +70,9 @@
     },
     "hypermesh_gateway_service/control_plane.py": {
       "before_sha256": "d924d899fb8efd544d010933ce64fb2000855d180aac9a37dade866e36fb19cc",
-      "after_sha256": "41b0904d81ab09ec106cc5de9e1ec6a0129cf22e13415e69f37629896b7a96c8",
-      "reason": "Consume verified runtime counts over an authenticated guest channel; preserve pending work and owner settlement authority.",
-      "regression_test": "tests/test_trusted_meter.py; tests/test_trusted_transport.py; tests/test_digest_meters.py"
+      "after_sha256": "e9c96e3db655b1a240d1bfc6357cc284f9ac58dc07f068eeb370237e625d2b7f",
+      "reason": "Consume verified runtime counts over an authenticated guest channel; preserve pending work and owner settlement authority. Persist lease run-control state in Plane across replicas.",
+      "regression_test": "tests/test_trusted_meter.py; tests/test_trusted_transport.py; tests/test_digest_meters.py; tests/test_router_verbs.py"
     },
     "hypermesh_gateway_service/receipts.py": {
       "before_sha256": "68c2a367c6ba8f0066efc34f34edee998bd991f08ce7efa6c7aa397332393544",
@@ -131,9 +131,9 @@
   },
   "added_files": {
     "hypermesh_gateway_service/verbs.py": {
-      "sha256": "44cbc184d70f84d05a82befe3901b3021bf7862a8c9d1e82244657f1ff1d48c0",
-      "reason": "Process-local router prompt verbs. Unwired verbs return wired false and change nothing. Each caller can exclude at most 32 hosts.",
-      "regression_test": "tests/test_router_verbs.py"
+      "sha256": "99c25f631b2b926472800fd43b9bebc9a06a6b944e12ac88442c9b108569bfc2",
+      "reason": "Process-local router prompt verbs. Unwired verbs return wired false and change nothing. Each caller can exclude at most 32 hosts. Persist lease run-control state in Plane across replicas.",
+      "regression_test": "tests/test_router_verbs.py; tests/test_router_verbs.py"
     },
     "hypermesh_gateway_service/retained_privacy.py": {
       "sha256": "873cc8b96334ff4758e431769c10740b66c56d812e31988e0e0cbf11a88d1799",
@@ -201,9 +201,9 @@
       "regression_test": "tests/test_trusted_recovery.py; tests/test_trusted_meter.py; tests/test_trusted_transport.py; tests/test_digest_meters.py"
     },
     "hypermesh_gateway_service/trusted_meter/client.py": {
-      "sha256": "31a393bc000864cad21e64bc253287ceaae7c9de16ff520afdb404be4b5f0189",
-      "reason": "Recover original owner-anchored counts and archive interrupted history without restoring execution; preserve billing and drain fences.",
-      "regression_test": "tests/test_trusted_recovery.py; tests/test_trusted_meter.py; tests/test_trusted_transport.py; tests/test_digest_meters.py"
+      "sha256": "e14b750d10d7edbd9f59aea0c8546c860d50e711b396d4159dc5de9ca0bf4cdd",
+      "reason": "Recover original owner-anchored counts and archive interrupted history without restoring execution; preserve billing and drain fences. Persist lease run-control state in Plane across replicas.",
+      "regression_test": "tests/test_trusted_recovery.py; tests/test_trusted_meter.py; tests/test_trusted_transport.py; tests/test_digest_meters.py; tests/test_router_verbs.py"
     },
     "hypermesh_gateway_service/trusted_meter/journal.py": {
       "sha256": "48ecadccd97ce45fa6b0ad985b9afc698f867ef76c2f4ffdff7d069ff6ca7c34",

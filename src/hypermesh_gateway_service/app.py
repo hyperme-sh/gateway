@@ -66,7 +66,7 @@ _OPENAPI_DESCRIPTION = (
     "allowed or blocked by category (400 content_policy_violation). "
     "Host addresses are not published here. Test chat: https://chat.test.hyperme.sh "
     "Router prompt verbs are POST /v1/router/verbs on the same renter grant and "
-    "lease ticket. Run control refuses new completions on this process. "
+    "lease ticket. Plane owns lease run control across gateway replicas. "
     "Recipient acknowledgement is not delivered. See the gateway README."
 )
 
