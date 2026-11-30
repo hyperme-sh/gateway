@@ -17,12 +17,14 @@ from main with the exact version before requesting the stable source tag. For
 with the declared version normalized. A stable tag push repeats the check.
 
 Dispatch `release-publish.yml` on the authorized stable tag. It repeats
-admission on that tag, uses the OCI manifest tied to the declared qualification
-run, verifies the image revision and copies the manifest byte-for-byte to the
-GHCR version tag. An optional `expected_digest` must match the qualified
-manifest. An existing matching tag can be verified again. Production ACR publication and
-the production channel use the existing Infra ownership and require separate
-authorization.
+admission on that tag and selects the qualified `:sha-<source-revision>` tag
+from Spanopticon's `image-reference` output. It copies the image to a local
+snapshot, compares the manifest bytes to `image-digest`, and checks the image's
+source revision. It publishes the verified snapshot byte-for-byte to the GHCR
+version tag and verifies the resulting digest. An optional `expected_digest`
+must match the admitted digest. An existing matching tag can be verified again.
+Production ACR publication and the production channel use the existing Infra
+ownership and require separate authorization.
 
 After the owner authorizes the specific production version and digest, the
 protected `publish-azure-runtime.yml` workflow on main uses the dedicated

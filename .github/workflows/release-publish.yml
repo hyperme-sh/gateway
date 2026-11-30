@@ -17,7 +17,7 @@ jobs:
       actions: read
       contents: read
       packages: read
-    uses: hyperme-sh/spanopticon/.github/workflows/gateway-oci-successor.yml@8a78c1298a02163625a6dae98f5dce7fc742af40
+    uses: hyperme-sh/spanopticon/.github/workflows/gateway-oci-successor.yml@ac79fd64230f34bd2b55497e8dc497bde611f9b4
     with:
       release-line: '0.2'
       baseline-ref: 156c766152c9bc162045c6459ad8a5e66f9889c3
@@ -35,35 +35,50 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION_TAG: ${{ github.ref_name }}
           EXPECTED_DIGEST: ${{ inputs.expected_digest }}
-          ADMITTED_IMAGE: ${{ needs.admission.outputs.image }}
+          ADMITTED_IMAGE_REFERENCE: ${{ needs.admission.outputs.image-reference }}
+          ADMITTED_IMAGE_DIGEST: ${{ needs.admission.outputs.image-digest }}
           SOURCE_REVISION: ${{ needs.admission.outputs.source-revision }}
         run: |
           set -euo pipefail
           repository=ghcr.io/hyperme-sh/hypermesh-gateway/runtime
           [[ "$VERSION_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
-          digest=${ADMITTED_IMAGE#"$repository@"}
-          [[ "$ADMITTED_IMAGE" == "$repository@$digest" && "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
           [[ "$SOURCE_REVISION" =~ ^[0-9a-f]{40}$ ]]
-          if [[ -n "$EXPECTED_DIGEST" && "$EXPECTED_DIGEST" != "$digest" ]]; then
+          [[ "$ADMITTED_IMAGE_REFERENCE" == "$repository:sha-$SOURCE_REVISION" ]]
+          [[ "$ADMITTED_IMAGE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          if [[ -n "$EXPECTED_DIGEST" && "$EXPECTED_DIGEST" != "$ADMITTED_IMAGE_DIGEST" ]]; then
             echo 'Supplied digest differs from the admitted Gateway manifest' >&2
             exit 1
           fi
 
-          export DOCKER_CONFIG=$(mktemp -d "$RUNNER_TEMP/gateway-stable-login.XXXXXX")
+          DOCKER_CONFIG=$(mktemp -d "$RUNNER_TEMP/gateway-stable-login.XXXXXX")
+          export DOCKER_CONFIG
           trap 'rm -rf -- "$DOCKER_CONFIG"' EXIT
-          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker pull --quiet --platform linux/amd64 "$ADMITTED_IMAGE"
-          test "$(docker image inspect "$ADMITTED_IMAGE" --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}')" = "$SOURCE_REVISION"
+          authfile="$DOCKER_CONFIG/config.json"
+          printf '%s' "$GH_TOKEN" | skopeo login --authfile "$authfile" --username "$GITHUB_ACTOR" --password-stdin ghcr.io
+
+          # Publish the verified local copy so the source tag resolves only once.
+          snapshot="$DOCKER_CONFIG/qualified"
+          mkdir "$snapshot"
+          skopeo copy --authfile "$authfile" --all --preserve-digests \
+            "docker://$ADMITTED_IMAGE_REFERENCE" "dir:$snapshot"
+          if ! printf '%s  %s\n' "${ADMITTED_IMAGE_DIGEST#sha256:}" "$snapshot/manifest.json" | sha256sum --check --status; then
+            echo 'Qualified Gateway source tag differs from the admitted manifest' >&2
+            exit 1
+          fi
+          skopeo --override-os linux --override-arch amd64 inspect --config "dir:$snapshot" |
+            jq -e --arg revision "$SOURCE_REVISION" \
+              '.os == "linux" and .architecture == "amd64" and .config.Labels["org.opencontainers.image.revision"] == $revision' >/dev/null
+
           target="$repository:$VERSION_TAG"
           if docker manifest inspect "$target" >/dev/null 2> "$DOCKER_CONFIG/lookup.err"; then
             echo 'Verifying the existing stable tag'
           elif [[ "$(cat "$DOCKER_CONFIG/lookup.err")" == "no such manifest: $target" ||
                     "$(cat "$DOCKER_CONFIG/lookup.err")" == 'manifest unknown' ]]; then
-            docker buildx imagetools create --prefer-index=false --tag "$target" "$ADMITTED_IMAGE"
+            skopeo copy --authfile "$authfile" --all --preserve-digests "dir:$snapshot" "docker://$target"
           else
             echo 'Unable to establish the stable tag state' >&2
             exit 1
           fi
           resolved=$(docker buildx imagetools inspect "$target" --format '{{ .Manifest.Digest }}')
-          test "$resolved" = "$digest"
+          test "$resolved" = "$ADMITTED_IMAGE_DIGEST"
           printf '%s identifies %s from %s\n' "$target" "$resolved" "$SOURCE_REVISION" >> "$GITHUB_STEP_SUMMARY"

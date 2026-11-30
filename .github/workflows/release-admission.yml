@@ -17,7 +17,7 @@ jobs:
       actions: read
       contents: read
       packages: read
-    uses: hyperme-sh/spanopticon/.github/workflows/gateway-oci-successor.yml@8a78c1298a02163625a6dae98f5dce7fc742af40
+    uses: hyperme-sh/spanopticon/.github/workflows/gateway-oci-successor.yml@ac79fd64230f34bd2b55497e8dc497bde611f9b4
     with:
       release-line: '0.2'
       baseline-ref: 156c766152c9bc162045c6459ad8a5e66f9889c3
