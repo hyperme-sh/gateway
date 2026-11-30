@@ -226,7 +226,6 @@ An API key may be sent as `X-Api-Key` instead of `Authorization`. An optional `X
 | `HYPERMESH_GATEWAY_CORS_ORIGINS` | hyperme.sh and local dev origins | Comma-separated browser origins |
 | `AIUDITOR_SERVICE_URL` | unset | Where an IR classify hold files an approval |
 | `HYPERMESH_IR_TAXONOMY_PACK` | bundled v1 pack | Override path for the IR taxonomy JSON |
-| `HYPERMESH_DATA_DIR` | unset | Directory for IR receipts |
 | `HOST` / `PORT` | `0.0.0.0` / `8000` | Bind address and port |
 
 `HYPERMESH_SAFETY_ACTION_SELF_HARM`, `HYPERMESH_SAFETY_ACTION_MALWARE_INTRUSION`, and `HYPERMESH_SAFETY_ACTION_VIOLENT_EXTREMISM` are `allow` or `block` (both still record a flag). Child sexual abuse material is always blocked.
@@ -288,28 +287,13 @@ Gateway publishes stable runtime images under `vMAJOR.MINOR.PATCH` tags from the
 
 Apache License 2.0. See [LICENSE](LICENSE).
 
-### Retained privacy data
+### Gateway runtime state
 
-An authenticated renter can withdraw via `PUT /v1/account/training-consent`
-with `{"enabled":false}`, then delete their submissions via
-`DELETE /v1/account/training-submissions`. Both operations use the verified
-account subject and tenant. Configure the training role through
-`HYPERMESH_TRAINING_DATABASE_URL`. The gateway does not start collection.
-
-For saved-history retention, run
-`python -m hypermesh_gateway_service.retained_privacy --tenant UUID --subject SUBJECT`
-with the separate `HYPERMESH_HISTORY_DATABASE_URL` role. This operator entry
-checks the original closure receipt and retention interval before deleting
-entries and recording the purge. Reruns preserve the original purge timestamp.
-
-For host-managed credentials, set `HYPERMESH_HISTORY_DATABASE_PASSFILE` and
-`HYPERMESH_TRAINING_DATABASE_PASSFILE` to separate absolute PostgreSQL password
-file paths. Set each matching URL to its host, database and username, with no
-password or query options. Leave `PGPASSWORD` unset. The driver reads the
-appropriate file for each new connection and verifies the server hostname
-using the runtime trust store. The deployment host supplies and refreshes
-the files in a read-only mount. A file mounted by directory can be replaced
-atomically without restarting Gateway.
+Gateway replicas use in-memory assignment snapshots and bounded transient
+buffers. Plane supplies current lease run control and account denial snapshots.
+The gateway startup rejects local database paths and retained history or
+training database URLs. Account closure commands run with their control-plane
+owner. The v0 data plane has no phone peer or trusted digest settlement routes.
 
 ## Service-channel deployment overlay
 
@@ -369,51 +353,6 @@ This verifies the private dependency manifest and wheel digests, then resolves t
 application wheel with explicit audited artifact overrides. CI uses this installer
 for external-wheel contracts; bare wheel installation without the qualified graph
 is not the supported contract for independently advancing shared libraries.
-
-### Trusted digest counts
-
-Digest leases use the [trusted runtime consumer](docs/trusted-meter.md), with
-independent workload/report verification, key-bound guest TLS and signed Plane
-count authority. Provider usage totals cannot create trusted charges. The
-feature remains default-off. Interrupted repair is described below; Infra #1638
-retains owning configuration and qualification work.
-
-### Interrupted trusted counts
-
-The authenticated owner endpoint is
-`POST /leases/{lease_id}/meter-repair/{batch_id}` (also under the existing API
-prefix). Supply the Gateway service credential and `X-Tenant-ID`, with no body.
-Renter credentials and caller quantities are not accepted. The original batch,
-Gateway, tenant, lease, runtime key and frozen workload binding remain immutable.
-
-Repair reads Plane's signed original session and stored history. It verifies the
-original attestation and signed count chain before recovering an exact anchored
-terminal. It never reruns inference. A separate historical channel permits only
-Host status and retirement, including when a new guest serves an old journal.
-Withdrawal of execution policy does not restore execution: normal requests still
-require a current approved policy. No-start cancellation requires Plane's signed
-no-start decision and committed recovery; refusal keeps the request pending.
-
-An unanchored tail is independently checked and archived as disputed. The signed
-archive proof is committed locally before guest retirement. Disputed counts never
-settle and continue to block draining. Completed and disputed repair records move
-atomically to retained count-only history after guest acknowledgement, freeing
-active queue capacity while preserving replay and dispute status. Readback after
-retirement checks Plane again. No prompts, outputs or private keys are retained.
-Each renter organization has a separate 4,096-entry local history budget, with
-at most 1 MiB per entry. At capacity, the oldest completed local copies are
-reclaimed; Plane keeps the canonical records. Pending requests and disputed
-archives are never reclaimed. An organization whose unresolved work fills its
-budget is refused without consuming another organization's allowance. Repair of
-a completed ID whose local copy was reclaimed returns unresolved/unknown locally;
-its canonical history remains available through Plane's authenticated history API.
-
-Replies report `recovered` (`pending: false`), `disputed`, `missing_history`, or
-`legacy_unverified` (`pending: true`). Missing/conflicting records, unavailable
-owners and quota refusals keep local pending state. Legacy provider totals have
-no trusted runtime identity and remain explicitly unresolved; they are never
-converted to trusted quantities. Drain fences survive every repair outcome.
-Digest activation remains off pending Infra #1638 configuration and qualification.
 
 ## Container image selection
 

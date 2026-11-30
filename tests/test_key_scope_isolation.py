@@ -66,16 +66,16 @@ def test_explicit_lease_cannot_bypass_scope_or_unbound_ticket(monkeypatch):
     assert cache.key_scope_for(fp) is None
 
 
-def test_receipts_retain_org_scope_across_restart_and_hide_unbound_history(tmp_path):
+def test_transient_receipt_export_filters_organization_and_unbound_rows():
     from hypermesh_gateway_service.receipts import ReceiptStore
     tenant,own,foreign=uuid.uuid4(),uuid.uuid4(),uuid.uuid4()
-    path=tmp_path/'receipts.json';store=ReceiptStore(path)
+    store = ReceiptStore()
     for org in (own,foreign,None):
         store.record(tenant_id=tenant,lease_id=uuid.uuid4(),organization_id=org,
             who='isolated-owner',why='ir',what_left='none',prompt_class='test',decision='allow')
-    restored=ReceiptStore(path)
-    assert len(restored.export_for(tenant))==3
-    own_rows=restored.export_for(tenant,organization_id=own)
+    assert len(store.export_for(tenant))==3
+    own_rows=store.export_for(tenant,organization_id=own)
+    assert ReceiptStore().export_for(tenant) == []
     assert len(own_rows)==1 and own_rows[0]['organization_id']==str(own)
 
 

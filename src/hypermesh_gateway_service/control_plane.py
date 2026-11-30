@@ -15,7 +15,6 @@ from typing import Any, Protocol
 
 import httpx
 
-from hypermesh_gateway_service.digest_meters import selected as selected_digest_meters
 from hypermesh_gateway_service.tickets import CachedTicket, TicketPull
 
 
@@ -64,11 +63,6 @@ RUN_ACTIONS = {"pause": "paused", "drain": "draining", "resume": "running", "can
 
 class ControlPlane(Protocol):
     async def gateway_identity(self, tenant_id: uuid.UUID) -> uuid.UUID: ...
-
-    async def admit_batch(self, tenant_id, lease_id, batch_id, meters, *, gateway_id): ...
-
-    async def post_reading(self, tenant_id, lease_id, payload): ...
-
 
     async def lease_run_state(self, tenant_id: uuid.UUID, lease_id: uuid.UUID) -> str: ...
 
@@ -165,49 +159,6 @@ class HttpControlPlane:
         return uuid.UUID(body["gateway_id"])
 
 
-    async def admit_batch(self, tenant_id, lease_id, batch_id, meters, *, gateway_id):
-        payload={'batch_id':batch_id,'meters':list(meters)}
-        async with httpx.AsyncClient(timeout=10,trust_env=False,follow_redirects=False) as client:
-            response=await client.post(f'{self._base}/api/v1/hypermesh/leases/{lease_id}/meter-admissions',
-                                      headers=self._headers(tenant_id),json=payload)
-        if response.status_code!=200:raise RuntimeError('Count batch admission refused')
-        body=response.json()
-        if (not isinstance(body,dict) or body.get('tenant_id')!=str(tenant_id)
-                or body.get('lease_id')!=str(lease_id) or body.get('batch_id')!=batch_id
-                or body.get('gateway_id')!=str(gateway_id)
-                or body.get('meters')!=sorted(meters)):
-            raise RuntimeError('Count batch admission scope mismatch')
-
-    async def trusted_meter(self, tenant_id, lease_id, operation, payload):
-        from hypermesh_gateway_service.trusted_meter.authority import PATHS
-        from hypermesh_gateway_service.trusted_meter.transport import decode
-        from urllib.parse import urlsplit
-        if urlsplit(self._base).scheme != 'https':
-            raise ValueError('Trusted owner requires HTTPS')
-        tenant_id, lease_id = uuid.UUID(str(tenant_id)), uuid.UUID(str(lease_id))
-        async with httpx.AsyncClient(timeout=15, trust_env=False, follow_redirects=False) as client:
-            async with client.stream('POST', f'{self._base}/api/v1/hypermesh/leases/{lease_id}/trusted-meter/{PATHS[operation]}',
-                                     headers=self._headers(tenant_id), json=payload) as response:
-                if response.status_code != 200:
-                    raise RuntimeError('Trusted owner refused operation')
-                raw = bytearray()
-                async for chunk in response.aiter_bytes():
-                    raw.extend(chunk)
-                    if len(raw) > 4 * 1024 * 1024:
-                        raise ValueError('Owner reply exceeds limit')
-        return decode(raw)
-
-    async def post_reading(self, tenant_id, lease_id, payload):
-        async with httpx.AsyncClient(timeout=10, trust_env=False, follow_redirects=False) as client:
-            response = await client.post(
-                f"{self._base}/api/v1/hypermesh/leases/{lease_id}/usage",
-                headers=self._headers(tenant_id), json=payload)
-        if response.status_code != 200:
-            raise RuntimeError('Named reading refused')
-        result = response.json()
-        if not isinstance(result, dict) or result.get('id') != str(lease_id) or result.get('tenant_id') != str(tenant_id):
-            raise RuntimeError('Named reading acknowledgement mismatch')
-
     async def list_tunnels(self, tenant_id: uuid.UUID) -> list[GatewayTunnel]:
         async with httpx.AsyncClient(timeout=15.0) as client:
             response = await client.get(
@@ -282,7 +233,7 @@ class HttpControlPlane:
                     ),
                     catalog_admitted=bool(row.get("catalog_admitted")),
                     activated_at=_parse_dt(row.get("activated_at")),
-                    digest_meters=selected_digest_meters(row.get('digest_meters', [])),
+                    digest_meters=tuple(row.get('digest_meters') or ()),
                     renter_organization_id=uuid.UUID(str(row['renter_organization_id'])) if row.get('renter_organization_id') else None,
                 )
             )
@@ -437,9 +388,6 @@ class FakeControlPlane:
             raise PermissionError("Gateway identity unavailable")
         return self.gateway_id
 
-
-    async def admit_batch(self, tenant_id, lease_id, batch_id, meters, *, gateway_id):
-        return None
 
     async def get_lease(self, tenant_id: uuid.UUID, lease_id: uuid.UUID) -> LeaseView | None:
         self.get_lease_calls += 1

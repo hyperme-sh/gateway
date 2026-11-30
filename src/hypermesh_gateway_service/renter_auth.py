@@ -171,7 +171,7 @@ def verify_jwt_locally(token: str, *, validator: JwtValidator | None = None, led
     from controlplane_identity.account_lifecycle import enforcement_enabled, offline_gateway_verification
     from hypermesh_gateway_service.account_ledger import LedgerUnavailable
     # This scope skips only the shared control-plane HTTP guard. Cryptographic
-    # verification remains mandatory, followed by durable local denial checks.
+    # verification remains mandatory, followed by checks against the Plane denial snapshot.
     with offline_gateway_verification():
         claims = _decode_jwt_locally(token, validator=validator)
     if claims is None or not enforcement_enabled():
@@ -221,7 +221,7 @@ async def bootstrap_account_authority(request: Request, tenant: uuid.UUID) -> No
 
 
 async def require_account_grant(request: Request) -> RenterGrant:
-    """Bootstrap a verified account's tenant before mandatory local denial."""
+    """Bootstrap a verified account's tenant before applying the Plane denial snapshot."""
     from controlplane_identity.account_lifecycle import enforcement_enabled
     if enforcement_enabled():
         tenant = await asyncio.to_thread(verified_bootstrap_tenant, request)
