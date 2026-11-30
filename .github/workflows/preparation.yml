@@ -16,6 +16,8 @@ jobs:
           persist-credentials: false
       - name: Check stable publication digest contract without credentials
         run: python3 -m unittest discover -s scripts -p test_stable_publisher.py -v
+      - name: Check owner image qualification records
+        run: python3 -m unittest discover -s scripts -p test_runtime_publication_source.py -v
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2
         with:
           version: '0.11.26'
