@@ -88,9 +88,9 @@
     },
     "hypermesh_gateway_service/tickets.py": {
       "before_sha256": "bc6aea3674efd7283ff5717479f47a7d430c449b7227aebff41618990926ae23",
-      "after_sha256": "edef2f2ec9f440d635ed7bed5c0658d95ce2bfe350c47bb7d34498510d0a27c0",
-      "reason": "Durable named count batches, authoritative lease selection and pre-close drain. Refresh ticket and fingerprint authority through tunnel registration failures while retaining unchanged peer bindings. Require an explicit watch before a request can trigger a tenant snapshot refresh.",
-      "regression_test": "tests/test_digest_meters.py; tests/test_hypermesh_gateway.py::test_refresh_known_tenants_pulls_keys_and_revocations_when_tunnels_fail; tests/test_backlog_regressions.py::test_key_cache_miss_pulls_known_tenant_snapshot"
+      "after_sha256": "3d30689c537cbd677970730b69cd500810690b617d60e0fc83be3a63395b4ee4",
+      "reason": "Durable named count batches, authoritative lease selection and pre-close drain. Refresh ticket and fingerprint authority through tunnel registration failures while retaining unchanged peer bindings. Require an explicit watch before a request can trigger a tenant snapshot refresh. Enforce Ed25519-only ticket admission and public-key custody.",
+      "regression_test": "tests/test_digest_meters.py; tests/test_hypermesh_gateway.py::test_refresh_known_tenants_pulls_keys_and_revocations_when_tunnels_fail; tests/test_backlog_regressions.py::test_key_cache_miss_pulls_known_tenant_snapshot; tests/test_key_custody.py"
     },
     "hypermesh_gateway_service/body_limit.py": {
       "before_sha256": "0b6b0e1efcdd0d0602d3e5123b035d4a69650961e6a9559f07c3c509fccdf35c",
@@ -121,6 +121,12 @@
       "after_sha256": "c0009f8574c5bc93ff4b744da7e726511c78aea5a54b52851650dfffa6317ca0",
       "reason": "Expose the approved runtime version.",
       "regression_test": "tests_tools/test_release_export.py"
+    },
+    "hypermesh_gateway_service/inbox.py": {
+      "before_sha256": "6888148f23797a57434c09f2bf2d32c6243cce7194e5e93d9076137aa10f4043",
+      "reason": "Enforce Ed25519-only ticket admission and public-key custody.",
+      "regression_test": "tests/test_key_custody.py",
+      "after_sha256": "ba8a0a65b954d6f5ab517dd518d818796214cbdc86b45bffb4722a3cc834b630"
     }
   },
   "added_files": {
@@ -175,9 +181,9 @@
       "regression_test": "tests/test_key_custody.py; tests/test_hypermesh_gateway.py; tests/test_wireguard_host.py"
     },
     "hypermesh_gateway_service/ticket_verifier.py": {
-      "sha256": "2ec316e11963d88f0a87f596ba5b4c1032d2c1bbe5504f9b2e40364b3880349e",
-      "reason": "Public ticket verification and durable local WireGuard key custody with compatible public registration.",
-      "regression_test": "tests/test_key_custody.py; tests/test_hypermesh_gateway.py"
+      "sha256": "f0a3edcee47745ffd44d9f94c731adda5a28c407835d6a77c56f12684c2a8b34",
+      "reason": "Public ticket verification and durable local WireGuard key custody with compatible public registration. Enforce Ed25519-only ticket admission and public-key custody.",
+      "regression_test": "tests/test_key_custody.py; tests/test_hypermesh_gateway.py; tests/test_key_custody.py"
     },
     "hypermesh_gateway_service/digest_meters.py": {
       "reason": "Recover original owner-anchored counts and archive interrupted history without restoring execution; preserve billing and drain fences.",

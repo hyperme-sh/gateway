@@ -16,10 +16,6 @@ from conftest import sign_test_ticket
 from hypermesh_ticket import TicketClaims, TicketNotReady
 
 
-@pytest.fixture(autouse=True)
-def _ticket_hmac(monkeypatch: pytest.MonkeyPatch) -> None:
-
-
 def _ticket(
     lease_id: uuid.UUID,
     *,
