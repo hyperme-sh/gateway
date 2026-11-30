@@ -317,12 +317,12 @@ async def test_run_paused_during_admission_never_reaches_host(http_client,tenant
     monkeypatch.setattr(routes,'_load_policies',AsyncMock(return_value=[]))
     monkeypatch.setattr(routes,'_classifier',lambda request:SimpleNamespace(classify=lambda text:SimpleNamespace(decision='allow',prompt_class='benign',pack_version='unit')))
     paused=False
-    def gate(*args):
+    async def gate(*args):
         if paused:raise HTTPException(409,'paused')
     async def execute(*args,**kw):
         nonlocal paused
         paused=True
-        args[-1]()
+        await args[-1]()
     monkeypatch.setattr(routes,'_gate_router_run',gate)
     app.state.trusted_meter=SimpleNamespace(execute=execute)
     proxy=AsyncMock();monkeypatch.setattr(routes,'proxy_chat',proxy)
