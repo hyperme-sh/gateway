@@ -283,7 +283,7 @@ Package qualification, the runtime image, and stable tags are described in [Rele
 
 ## Release and versioning
 
-The package version is **0.2.1** (`pyproject.toml`). The release line in `release-policy.json` is **0.2**. A stable release is a `vMAJOR.MINOR.PATCH` tag admitted against an immutable baseline, then published from the exact artifacts the package workflow already tested. Day-to-day pushes to `main` retain those artifacts and do not publish a release. Details, including development `test-<commit>` snapshots and the runtime image, are in [Releasing](docs/releasing.md). The admission checklist is in [Release compatibility](docs/release-policy.md).
+Gateway publishes stable runtime images under `vMAJOR.MINOR.PATCH` tags from the exact image qualified in its main package workflow. Day-to-day pushes update TEST. See [Releasing](docs/releasing.md) for publication and [Release compatibility](docs/release-policy.md) for the consumer contract.
 
 ## License
 

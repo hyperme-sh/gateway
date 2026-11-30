@@ -9,20 +9,18 @@ Public container publication and the remaining Apache repositories are tracked i
 
 Pull-request and `main` checks still build and test the source, including any clean-source or secret scan already in those jobs, and then discard temporary distribution files. They do not retain or publish package artifacts.
 
-The declaration in `releases/candidate` names the immutable Gateway image and
-the successful owner main build that qualified it. Run `release-admission.yml`
-from main with the exact version before requesting the stable source tag. For
-`v0.2.1`, the workflow pins the reviewed source record for the immutable
-`v0.2.0` release. It verifies both images and compares their OpenAPI contracts
-with the declared version normalized. A stable tag push repeats the check.
+Dispatch `release-publish.yml` from main with the existing authorized stable
+Git tag and its successful main package-run ID. The workflow verifies that the
+tag matches the Gateway source version and that the package run qualified the
+image from the tagged source. An earlier build is eligible when the tag changed
+only release metadata.
 
-Dispatch `release-publish.yml` on the authorized stable tag. It repeats
-admission on that tag, uses the OCI manifest tied to the declared qualification
-run, verifies the image revision and copies the manifest byte-for-byte to the
-GHCR version tag. An optional `expected_digest` must match the qualified
-manifest. An existing matching tag can be verified again. Production ACR publication and
-the production channel use the existing Infra ownership and require separate
-authorization.
+The publisher fetches that build's image by its source tag, verifies the
+manifest and source revision, and copies the verified bytes to the GHCR version
+tag. An optional `expected_digest` must match the qualified manifest. An
+existing matching tag can be verified again. Spanopticon pulls and admits the
+published version through its own pipeline. Production ACR publication follows
+the existing Infra ownership and version-specific authorization.
 
 After the owner authorizes the specific production version and digest, the
 protected `publish-azure-runtime.yml` workflow on main uses the dedicated

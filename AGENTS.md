@@ -48,8 +48,8 @@ it may use `contents: write` and `actions: read` on disposable `ubuntu-24.04` wo
 solely through the exact-pinned shared package publisher. It must not check out or
 execute this repository's code, install its packages, or receive private dependency
 or deployment credentials. This hosted publication exception does not authorize
-moving secret-bearing validation to another runner group. Stable publication must
-retain any configured release-admission prerequisite for the exact tag/commit.
+moving secret-bearing validation to another runner group. Stable runtime publication verifies the owner qualification run for the exact
+version tag and source before publishing.
 
 ## GitHub approval policy
 
@@ -107,3 +107,8 @@ Use exact versions and digests for downloadable bundles and to record or verify 
 - Before adding any new Azure or cloud resource type, new service, new repository, new registry, Key Vault, database server, workspace or environment, or a second copy of anything that already exists, open a design note issue that says what it is, why the existing one can't be used, and its cost. Wait until Chris approves it in that issue.
 - The PR that implements it must link the approved design note. PRs that add such resources without one will be closed.
 - All cloud resources are declared in Terraform in FyberLabs/infra. Never create, change or delete cloud resources by hand (CLI, portal, SDK or scripts).
+
+## Component dependencies
+
+Components never call, pin or import workflows or code from their
+parent/consumer repo. The parent pulls the component's version-tagged artifact.
