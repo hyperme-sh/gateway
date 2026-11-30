@@ -15,7 +15,8 @@ from hypermesh_gateway_service.posture import require_chat_posture
 from hypermesh_gateway_service.tickets import CachedTicket, TicketCache, TicketPull
 from gateway_host_fixture import FYBER_TEST_GATEWAY_ID
 from hypermesh_gateway_service.tenants import MARKETPLACE_TENANT_ID
-from hypermesh_ticket import TicketClaims, TicketNotReady, issue_ticket, renter_key_fingerprint
+from conftest import sign_test_ticket
+from hypermesh_ticket import TicketClaims, TicketNotReady, renter_key_fingerprint
 
 TEST_RENTER_KEY = "pk_test.renter-key"
 TEST_RENTER_FINGERPRINTS = [renter_key_fingerprint(TEST_RENTER_KEY)]
@@ -98,7 +99,7 @@ def _signed_ticket(
     purpose: str = "renter",
 ) -> CachedTicket:
     exp = datetime.now(UTC) + timedelta(hours=1)
-    token = issue_ticket(
+    token = sign_test_ticket(
         TicketClaims(
             lease_id=lease_id,
             device_id=FYBER_AGX_DEVICE_ID,
@@ -801,7 +802,6 @@ async def test_refresh_known_tenants_applies_allocated_host_peer(
     from hypermesh_gateway_service.routes import refresh_known_tenants
     from hypermesh_gateway_service.tickets import TicketCache
 
-    monkeypatch.setenv("HYPERMESH_TICKET_HMAC_KEY", "test-plane-hypermesh-ticket-hmac")
     applied: list[dict[str, str]] = []
     monkeypatch.setattr(
         "hypermesh_gateway_service.routes.apply_gateway",
@@ -1069,7 +1069,6 @@ def test_peer_status_does_not_call_remove(monkeypatch):
 
 
 def test_require_chat_posture_fails_closed_on_never_run(tenant_id, monkeypatch):
-    monkeypatch.setenv("HYPERMESH_TICKET_HMAC_KEY", "test-plane-hypermesh-ticket-hmac")
     cache = TicketCache()
     lease_id = uuid.uuid4()
     cache.put(tenant_id, _signed_ticket(lease_id, path_b_state="never-run"))

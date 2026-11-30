@@ -1,6 +1,6 @@
 """AIuditor approval inbox hop from the IR door.
 
-Unset AIUDITOR_SERVICE_URL keeps today's receipt-only hold. The HMAC ticket
+Unset AIUDITOR_SERVICE_URL keeps today's receipt-only hold. The Ed25519 ticket
 and prompt body stay on this door. The plane stores redacted metadata only.
 """
 

@@ -19,7 +19,8 @@ from hypermesh_gateway_service.control_plane import GatewayTunnel
 from hypermesh_gateway_service.tickets import CachedTicket, TicketPull
 from gateway_host_fixture import FYBER_TEST_GATEWAY_ID
 from hypermesh_gateway_service.tenants import MARKETPLACE_TENANT_ID
-from hypermesh_ticket import TicketClaims, issue_ticket, renter_key_fingerprint
+from conftest import sign_test_ticket
+from hypermesh_ticket import TicketClaims, renter_key_fingerprint
 
 TEST_RENTER_KEY = "pk_test.renter-key"
 TEST_RENTER_FINGERPRINTS = [renter_key_fingerprint(TEST_RENTER_KEY)]
@@ -29,7 +30,6 @@ from mock_host import MOCK_COMPLETION, MockHost
 pytestmark = [pytest.mark.synthetic]
 
 SECRET_PROMPT = "secret prompt must not be evented"
-_TEST_TICKET_KEY = b"test-plane-hypermesh-ticket-hmac"
 
 
 def _renter(tenant_headers: dict[str, str]) -> dict[str, str]:
@@ -47,7 +47,7 @@ def _signed_ticket(
     path_b_state: str = "green",
 ) -> CachedTicket:
     exp = datetime.now(UTC) + timedelta(hours=1)
-    token = issue_ticket(
+    token = sign_test_ticket(
         TicketClaims(
             lease_id=lease_id,
             device_id=FYBER_AGX_DEVICE_ID,
@@ -57,7 +57,6 @@ def _signed_ticket(
             exp=exp,
             tenant_id=MARKETPLACE_TENANT_ID,
         ),
-        key=_TEST_TICKET_KEY,
     )
     return CachedTicket(
         lease_id=lease_id,

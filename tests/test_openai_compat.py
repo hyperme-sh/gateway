@@ -26,10 +26,10 @@ from hypermesh_gateway_service.route_resolve import (
 )
 from hypermesh_gateway_service.tickets import CachedTicket, TicketCache
 from gateway_host_fixture import FYBER_TEST_GATEWAY_ID
+from conftest import sign_test_ticket
 from hypermesh_ticket import (
     RENTER_CHAT_PURPOSES,
     TicketClaims,
-    issue_ticket,
     renter_key_fingerprint,
 )
 from test_hypermesh_gateway import TEST_RENTER_KEY, _mock_runtime, _signed_ticket
@@ -143,14 +143,13 @@ def test_select_lease_rules():
 
 
 def test_key_policy_seam_can_narrow_leases(monkeypatch):
-    monkeypatch.setenv("HYPERMESH_TICKET_HMAC_KEY", "test-plane-hypermesh-ticket-hmac")
     tenant_id = uuid.uuid4()
     cache = TicketCache()
     kept = uuid.uuid4()
     other = uuid.uuid4()
     for lease_id in (kept, other):
         exp = datetime.now(UTC) + timedelta(hours=1)
-        token = issue_ticket(
+        token = sign_test_ticket(
             TicketClaims(
                 lease_id=lease_id,
                 device_id=FYBER_AGX_DEVICE_ID,
@@ -447,7 +446,7 @@ async def test_sse_chunks_arrive_incrementally(http_client, app, tenant_id, monk
         monkeypatch.setenv(CHAT_PORT_ENV, str(host.port))
         lease_id = uuid.uuid4()
         exp = datetime.now(UTC) + timedelta(hours=1)
-        token = issue_ticket(
+        token = sign_test_ticket(
             TicketClaims(
                 lease_id=lease_id,
                 device_id=FYBER_AGX_DEVICE_ID,

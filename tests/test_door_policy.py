@@ -141,7 +141,6 @@ async def test_ir_policy_can_allow_a_held_class(
 ):
     monkeypatch.setenv("HYPERMESH_WG_APPLY", "0")
     monkeypatch.setenv("HYPERMESH_ASSIGNMENT_REFRESH_S", "0")
-    monkeypatch.setenv("HYPERMESH_TICKET_HMAC_KEY", "test-plane-hypermesh-ticket-hmac")
     lease_id = uuid.uuid4()
     inbox = FakeApprovalInbox()
     inbox.policy_rows = [
@@ -180,7 +179,6 @@ async def test_ir_policy_can_deny_a_class(
 ):
     monkeypatch.setenv("HYPERMESH_WG_APPLY", "0")
     monkeypatch.setenv("HYPERMESH_ASSIGNMENT_REFRESH_S", "0")
-    monkeypatch.setenv("HYPERMESH_TICKET_HMAC_KEY", "test-plane-hypermesh-ticket-hmac")
     lease_id = uuid.uuid4()
     inbox = FakeApprovalInbox()
     inbox.policy_rows = [

@@ -231,7 +231,6 @@ async def test_ir_door_uses_injected_classifier_without_proxy(
 
     monkeypatch.setenv("HYPERMESH_WG_APPLY", "0")
     monkeypatch.setenv("HYPERMESH_ASSIGNMENT_REFRESH_S", "0")
-    monkeypatch.setenv("HYPERMESH_TICKET_HMAC_KEY", "test-plane-hypermesh-ticket-hmac")
     app = create_app(
         control_plane=control_plane,
         gateway_service_secret="hm_gw_test",
@@ -328,7 +327,6 @@ async def test_ir_door_receipts_reload_from_file(
     path = tmp_path / "ir-receipts.json"
     monkeypatch.setenv("HYPERMESH_WG_APPLY", "0")
     monkeypatch.setenv("HYPERMESH_ASSIGNMENT_REFRESH_S", "0")
-    monkeypatch.setenv("HYPERMESH_TICKET_HMAC_KEY", "test-plane-hypermesh-ticket-hmac")
     monkeypatch.setenv("HYPERMESH_IR_RECEIPT_PATH", str(path))
     first_app = create_app(
         control_plane=control_plane,

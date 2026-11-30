@@ -135,7 +135,7 @@ The server listens on `HOST` (default `0.0.0.0`) and `PORT` (default `8000`).
 
 ### Control plane and WireGuard
 
-Before startup, provide `HYPERMESH_TICKET_ED25519_PUBLIC_KEY` as a base64 32-byte public key. Gateway never receives the Plane signing private key. During an explicitly bounded upgrade, the legacy `HYPERMESH_TICKET_HMAC_KEY` may remain only with an absolute, timezone-aware `HYPERMESH_TICKET_HMAC_ACCEPT_UNTIL`. HMAC verification stops at that instant; no development fallback is supported.
+Before startup, provide `HYPERMESH_TICKET_ED25519_PUBLIC_KEY` as a base64 32-byte public key. Gateway never receives the Plane signing private key. Gateway admits only Ed25519-signed lease tickets.
 
 Mount durable private storage at `/var/lib/hypermesh-gateway` or set `HYPERMESH_WG_PRIVATE_KEY_FILE` to an absolute path on durable storage. Gateway creates a mode-0600 WireGuard identity and sends only its public key to Plane. Upgrade Gateway before Plane: it retains the old assigned identity locally while the old response is available. A missing local key for existing public assignments fails closed instead of rotating the identity. The public-only Plane advertises `X-Hypermesh-Gateway-Key-Custody: public-v1`; registration uses authenticated `POST /api/v1/hypermesh/gateway/wireguard`. Conflicting assignments or public-key registration fail before peers are applied.
 
@@ -207,7 +207,6 @@ An API key may be sent as `X-Api-Key` instead of `Authorization`. An optional `X
 | `HYPERMESH_API_KEYS_URL` | `http://api-keys-service:8000` | Reachable API-keys service base URL |
 | `HYPERMESH_CONTROL_PLANE_URL` | `http://hypermesh-service:8000` | Control plane base URL |
 | `HYPERMESH_TICKET_ED25519_PUBLIC_KEY` | required | Base64 32-byte public verification key |
-| `HYPERMESH_TICKET_HMAC_ACCEPT_UNTIL` | unset | Absolute end of optional legacy HMAC verification |
 | `HYPERMESH_WG_PRIVATE_KEY_FILE` | `/var/lib/hypermesh-gateway/wireguard.key` | Durable local private identity, never transmitted to Plane |
 | `HYPERMESH_GATEWAY_SERVICE_SECRET` | empty | Bearer credential for pulls and operator routes. Empty selects the stand-in plane |
 | `HYPERMESH_TENANT_IDS` | marketplace tenant | Comma-separated tenant UUIDs to pull on boot |
