@@ -16,4 +16,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: python3 .github/scripts/check-image-tags.py
+      - name: Check tag and digest handling
+        run: python3 .github/scripts/test_check_image_tags.py
+      - name: Check repository image declarations
+        run: python3 .github/scripts/check-image-tags.py

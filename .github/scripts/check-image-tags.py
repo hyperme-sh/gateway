@@ -1,17 +1,17 @@
 """Reject literal digest selectors in checked-in container declarations."""
 
+from itertools import chain
 from pathlib import Path
 import re
 import subprocess
 import sys
 
 
-DIGEST = re.compile(r"@sha256:|(?<![\w:])sha256:[a-f0-9]{64}\b", re.IGNORECASE)
+DIGEST = re.compile(r"(?:@sha256:|(?<![\w:])sha256:[a-f0-9]{64}\b)", re.IGNORECASE)
 DOCKER_IMAGE = re.compile(r"^[ \t]*(?:from\s|(?:copy|add|run)\s.*?--(?:from|mount)\b|arg\s)", re.IGNORECASE)
-YAML_IMAGE = re.compile(
-    r"""(?:^[ \t]*(?:-[ \t]+)?|[{,][ \t]*)[\"']?(image|container|uses)[\"']?[ \t]*:[ \t]*([^,}#]*)""",
-    re.IGNORECASE,
-)
+YAML_KEY = r"""["']?(image|container|uses)["']?[ \t]*:[ \t]*"""
+BLOCK_KEY = re.compile(r"^[ \t]*(?:-[ \t]+)?" + YAML_KEY, re.IGNORECASE)
+FLOW_KEY = re.compile(r"[{,][ \t]*" + YAML_KEY, re.IGNORECASE)
 
 
 def docker_selectors(lines):
@@ -35,11 +35,11 @@ def yaml_selectors(lines):
     for index, line in enumerate(lines):
         if line.lstrip().startswith("#"):
             continue
-        for match in YAML_IMAGE.finditer(line):
-            key, value = match.groups()
-            value = value.strip().lstrip("\"'")
-            if key == "uses" and not value.startswith("docker://"):
-                continue
+        block_match = BLOCK_KEY.match(line)
+        matches = (block_match,) if block_match else ()
+        for match in chain(matches, FLOW_KEY.finditer(line)):
+            key = match.group(1).lower()
+            value = line[match.end():].split("#", 1)[0].strip()
             if value.startswith(("{", "[")):
                 continue
             if not value or value[0] in "|>":
@@ -48,10 +48,12 @@ def yaml_selectors(lines):
                     content = next_line.lstrip()
                     if not content or content.startswith("#"):
                         continue
-                    if len(next_line) - len(content) > indent and not YAML_IMAGE.match(next_line):
+                    if len(next_line) - len(content) > indent and not BLOCK_KEY.match(next_line):
                         value = content
                     break
-            yield index + 1, value
+            value = value.split(",", 1)[0].lstrip("\"'")
+            if key != "uses" or value.startswith("docker://"):
+                yield index + 1, value
 
 
 def main():
