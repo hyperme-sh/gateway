@@ -34,7 +34,12 @@ def test_tampered_artifact_fails(root):
 def test_changed_pin_requires_matching_artifact(root, name):
     record = json.loads((root/'tests_artifacts/dependencies/manifest.json').read_text())['dependencies'][0]
     p = root/name
-    p.write_text(p.read_text().replace(record['dependency_revision'], 'a'*40))
+    text = p.read_text()
+    if name == 'pyproject.toml':
+        text = text.replace(f'@v{record["version"]}', '@v9.9.9', 1)
+    else:
+        text = text.replace(record['dependency_revision'], 'a' * 40)
+    p.write_text(text)
     with pytest.raises(ValueError, match='dependency'):
         module.verify(root)
 
@@ -68,7 +73,7 @@ def test_tampered_transitive_pin_rejected_even_with_updated_fixture_digest(root)
     with zipfile.ZipFile(wheel) as z: files = {n:z.read(n) for n in z.namelist()}
     metadata, = [n for n in files if n.endswith('.dist-info/METADATA')]
     import re
-    changed, count = re.subn(rb'(controlplane-identity\.git@)[a-f0-9]{40}', rb'\g<1>'+b'a'*40, files[metadata])
+    changed, count = re.subn(rb'(controlplane-identity\.git@)(?:v\d+\.\d+\.\d+|[a-f0-9]{40})', rb'\g<1>'+b'a'*40, files[metadata])
     assert count == 1
     files[metadata] = changed
     with zipfile.ZipFile(wheel,'w') as z:

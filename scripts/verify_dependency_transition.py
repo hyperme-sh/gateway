@@ -40,7 +40,9 @@ def verify(before_path, after_path, transition_path, fixture_path):
         repository = old.url.rsplit('@', 1)[0]
         if name == 'hypermesh-ticket' and repository == 'git+https://github.com/hyperme-sh/hypermesh-ticket.git':
             repository = 'git+https://github.com/hyperme-sh/ticket.git'
-        require(new.url == repository + '@' + record['dependency_revision'], 'Target differs from qualified fixture revision')
+        tag_ref = 'v' + record['version']
+        allowed = {repository + '@' + record['dependency_revision'], repository + '@' + tag_ref}
+        require(new.url in allowed, 'Target differs from qualified fixture revision')
         require(requirements.count(change['before']) == 1, 'Transition source missing or ambiguous')
         requirements[requirements.index(change['before'])] = change['after']
     for removal in transition.get('removed_requirements', []):
