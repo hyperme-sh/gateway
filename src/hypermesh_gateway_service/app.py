@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import os
-from contextlib import asynccontextmanager, AsyncExitStack
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.responses import JSONResponse
@@ -15,8 +15,7 @@ from controlplane_api.health import router as health_router
 from controlplane_api.version import router as version_router
 
 from hypermesh_gateway_service import __version__
-from hypermesh_gateway_service.retained_privacy import router as privacy_router
-from hypermesh_gateway_service.phone_routes import router as phone_router, open_phone_peers
+from hypermesh_gateway_service.account_ledger import resolve_ledger
 from hypermesh_gateway_service.body_limit import BodyLimitMiddleware
 from hypermesh_gateway_service.classify import Classifier, resolve_classifier
 from hypermesh_gateway_service.errors import (
@@ -31,7 +30,7 @@ from hypermesh_gateway_service.control_plane import ControlPlane, HttpControlPla
 from hypermesh_gateway_service.inbox import ApprovalInbox, resolve_approval_inbox
 from hypermesh_gateway_service.metrics import MeterQueue, resolve_meter_queue
 from hypermesh_gateway_service.quota import ChatQuota, resolve_chat_quota
-from hypermesh_gateway_service.receipts import ReceiptStore, resolve_receipt_store
+from hypermesh_gateway_service.receipts import ReceiptStore
 from hypermesh_gateway_service.safety import (
     SafetyClassifier,
     SafetyRecorder,
@@ -77,9 +76,7 @@ def create_app(
     gateway_service_secret: str | None = None,
     service_name: str | None = None,
     receipt_store: ReceiptStore | None = None,
-    receipt_persist_path: str | None = None,
     meter_queue: MeterQueue | None = None,
-    meter_persist_path: str | None = None,
     chat_quota: ChatQuota | None = None,
     classifier: Classifier | None = None,
     approval_inbox: ApprovalInbox | None = None,
@@ -92,70 +89,58 @@ def create_app(
         from hypermesh_gateway_service.ticket_verifier import validate_verifier
         from hypermesh_gateway_service.wg_identity import retained_identity
         validate_verifier()
+        if any(os.environ.get(name, "").strip() for name in (
+            "HYPERMESH_HISTORY_DATABASE_URL", "HYPERMESH_TRAINING_DATABASE_URL",
+            "HYPERMESH_ACCOUNT_DENIAL_DATABASE", "HYPERMESH_DIGEST_QUEUE_PATH",
+        )):
+            raise ValueError("Gateway does not accept retained data or local database settings")
         await asyncio.to_thread(retained_identity)
         configure_logging()
         app.state.control_plane = resolve_control_plane(control_plane)
-        async with AsyncExitStack() as owners:
-            if control_plane is None and isinstance(app.state.control_plane, HttpControlPlane):
-                owners.push_async_callback(app.state.control_plane.close)
-            await owners.enter_async_context(open_phone_peers(app.state))
-            from hypermesh_gateway_service.account_ledger import resolve_ledger
-            app.state.account_ledger = await asyncio.to_thread(resolve_ledger)
-            from hypermesh_gateway_service.account_owners import open_owners
-            await owners.enter_async_context(open_owners(app.state))
-            app.state.ticket_cache = TicketCache(account_ledger=app.state.account_ledger)
-            seed_watched_tenants(app.state.ticket_cache)
-            app.state.receipt_store = receipt_store or resolve_receipt_store(receipt_persist_path)
-            app.state.meter_queue = meter_queue or resolve_meter_queue(meter_persist_path)
-            from hypermesh_gateway_service.digest_meters import configured
-            app.state.digest_queue = configured()
-            app.state.trusted_meter = None
-            if app.state.digest_queue is not None:
-                owners.callback(app.state.digest_queue.close)
-                from hypermesh_gateway_service.trusted_meter.client import Consumer
-                from hypermesh_gateway_service.trusted_meter.policy import configured_history as trusted_policy
-                app.state.trusted_meter = Consumer(trusted_policy(), app.state.control_plane, app.state.digest_queue)
-                await app.state.trusted_meter.start()
-                owners.push_async_callback(app.state.trusted_meter.close)
-            app.state.chat_quota = chat_quota or resolve_chat_quota()
-            app.state.run_control_quota = ChatQuota()
-            app.state.classifier = classifier or resolve_classifier()
-            app.state.approval_inbox = resolve_approval_inbox(approval_inbox)
-            app.state.safety_classifier = safety_classifier or resolve_safety_classifier()
-            app.state.safety_recorder = SafetyRecorder()
-            if gateway_service_secret is not None:
-                app.state.gateway_service_secret = gateway_service_secret
-            refresh_s = float(os.environ.get("HYPERMESH_ASSIGNMENT_REFRESH_S", "30"))
-            stop = asyncio.Event()
+        app.state.account_ledger = resolve_ledger()
+        app.state.ticket_cache = TicketCache(account_ledger=app.state.account_ledger)
+        seed_watched_tenants(app.state.ticket_cache)
+        app.state.receipt_store = receipt_store or ReceiptStore()
+        app.state.meter_queue = meter_queue or resolve_meter_queue()
+        app.state.chat_quota = chat_quota or resolve_chat_quota()
+        app.state.run_control_quota = ChatQuota()
+        app.state.classifier = classifier or resolve_classifier()
+        app.state.approval_inbox = resolve_approval_inbox(approval_inbox)
+        app.state.safety_classifier = safety_classifier or resolve_safety_classifier()
+        app.state.safety_recorder = SafetyRecorder()
+        if gateway_service_secret is not None:
+            app.state.gateway_service_secret = gateway_service_secret
+        refresh_s = float(os.environ.get("HYPERMESH_ASSIGNMENT_REFRESH_S", "30"))
+        stop = asyncio.Event()
 
-            async def _refresh_loop() -> None:
-                if refresh_s <= 0:
-                    return
-                while not stop.is_set():
-                    await refresh_known_tenants(
-                        app.state.control_plane,
-                        app.state.ticket_cache,
-                        app.state.meter_queue,
-                        app.state.safety_recorder,
-                    )
-                    if app.state.digest_queue is not None:
-                        await app.state.digest_queue.flush(app.state.control_plane, verified_only=True)
-                    try:
-                        await asyncio.wait_for(stop.wait(), timeout=refresh_s)
-                        return
-                    except asyncio.TimeoutError:
-                        continue
-
-            task = asyncio.create_task(_refresh_loop())
-            try:
-                yield
-            finally:
-                stop.set()
-                task.cancel()
+        async def _refresh_loop() -> None:
+            if refresh_s <= 0:
+                return
+            while not stop.is_set():
+                await refresh_known_tenants(
+                    app.state.control_plane,
+                    app.state.ticket_cache,
+                    app.state.meter_queue,
+                    app.state.safety_recorder,
+                )
                 try:
-                    await task
-                except (asyncio.CancelledError, Exception):
-                    pass
+                    await asyncio.wait_for(stop.wait(), timeout=refresh_s)
+                    return
+                except asyncio.TimeoutError:
+                    continue
+
+        task = asyncio.create_task(_refresh_loop())
+        try:
+            yield
+        finally:
+            stop.set()
+            task.cancel()
+            try:
+                await task
+            except (asyncio.CancelledError, Exception):
+                pass
+            if control_plane is None and isinstance(app.state.control_plane, HttpControlPlane):
+                await app.state.control_plane.close()
 
     app = FastAPI(
         lifespan=lifespan,
@@ -233,12 +218,8 @@ def create_app(
     app.include_router(health_router, prefix="/api/v1")
     app.include_router(version_router)
     app.include_router(hmg_router, prefix="/api/v1")
-    app.include_router(phone_router, prefix="/api/v1")
     app.include_router(verb_router, prefix="/api/v1")
     app.include_router(openai_router)
-    from hypermesh_gateway_service.account_closure import router as closure_router
-    app.include_router(closure_router)
-    app.include_router(privacy_router)
     app.include_router(verb_openai_router)
     add_optional_service_cors(
         app,

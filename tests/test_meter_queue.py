@@ -92,32 +92,6 @@ async def test_refresh_flushes_queued_metrics(tenant_id, control_plane):
     assert control_plane.metrics[-1]["metric_id"] == item.metric_id
 
 
-def test_meter_queue_survives_bounce_without_prompt(tmp_path, tenant_id):
-    path = tmp_path / "meter-queue.json"
-    first = MeterQueue(persist_path=path)
-    lease_id = uuid.uuid4()
-    prompt = "secret prompt must never be persisted"
-    first.enqueue(
-        tenant_id=tenant_id,
-        tunnel_id=None,
-        lease_id=lease_id,
-        bytes_in=12,
-        bytes_out=4,
-        handshake_count=1,
-    )
-    blob = path.read_text(encoding="utf-8")
-    assert prompt not in blob
-    assert "messages" not in blob
-    assert "secret prompt" not in blob
-    second = MeterQueue(persist_path=path)
-    rows = second.pending()
-    assert len(rows) == 1
-    assert rows[0].lease_id == lease_id
-    assert rows[0].bytes_in == 12
-    assert prompt not in str(rows[0].as_export())
-    cleaned = sanitize_queue_payload({**rows[0].as_export(), "prompt": prompt, "messages": [prompt]})
-    assert "prompt" not in cleaned
-    assert "messages" not in cleaned
 
 
 @pytest.mark.asyncio
@@ -182,54 +156,3 @@ def test_byte_quota_refuses_before_host_hop(tenant_id):
         quota.allow(lease_id, incoming_bytes=4)
     other = uuid.uuid4()
     quota.allow(other, incoming_bytes=4)
-
-
-@pytest.mark.asyncio
-async def test_meter_queue_reloads_from_file_on_new_app(
-    tmp_path, tenant_headers, tenant_id, control_plane, monkeypatch
-):
-    from hypermesh_gateway_service.app import create_app
-    import httpx
-    from asgi_lifespan import LifespanManager
-
-    path = tmp_path / "meter-queue.json"
-    monkeypatch.setenv("HYPERMESH_WG_APPLY", "0")
-    monkeypatch.setenv("HYPERMESH_ASSIGNMENT_REFRESH_S", "0")
-    monkeypatch.setenv("HYPERMESH_METER_QUEUE_PATH", str(path))
-    first_app = create_app(
-        control_plane=control_plane,
-        gateway_service_secret="hm_gw_test",
-    )
-    lease_id = uuid.uuid4()
-    prompt = "secret prompt must never be persisted"
-    async with LifespanManager(first_app):
-        first_app.state.ticket_cache.put(tenant_id, _signed_ticket(lease_id))
-        first_app.state.ticket_cache.accept_keys(tenant_id, TEST_RENTER_FINGERPRINTS)
-        _mock_runtime(first_app)
-        control_plane.fail_metrics = True
-        transport = httpx.ASGITransport(app=first_app)
-        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-            chat = await client.post(
-                "/v1/chat/completions",
-                headers=_renter(tenant_headers),
-                json={
-                    "lease_id": str(lease_id),
-                    "messages": [{"role": "user", "content": prompt}],
-                },
-            )
-            assert chat.status_code == 200, chat.text
-            queued_id = first_app.state.meter_queue.pending()[0].metric_id
-
-    assert prompt not in path.read_text(encoding="utf-8")
-    control_plane.fail_metrics = False
-    bounced = create_app(
-        control_plane=control_plane,
-        gateway_service_secret="hm_gw_test",
-    )
-    async with LifespanManager(bounced):
-        assert bounced.state.meter_queue.pending_count() == 1
-        sent = await flush_meter_queue(control_plane, bounced.state.meter_queue)
-        assert sent == 1
-        assert bounced.state.meter_queue.pending_count() == 0
-        assert control_plane.metrics[-1]["metric_id"] == queued_id
-        assert prompt not in str(control_plane.metrics)

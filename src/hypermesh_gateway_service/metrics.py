@@ -8,13 +8,11 @@ returns; usage does not vanish.
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import os
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any
 
 from hypermesh_gateway_service.control_plane import ControlPlane
@@ -132,22 +130,18 @@ def sanitize_queue_payload(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 class MeterQueue:
-    """Pending usage on this door. File persist so a bounce does not drop counters."""
+    """Pending usage on this door. Pending counters are buffered in memory."""
 
     def __init__(
         self,
-        persist_path: str | os.PathLike[str] | None = None,
         *,
         max_pending: int = _MAX_PENDING,
     ) -> None:
         if max_pending < 1:
             raise ValueError("max_pending must be at least 1")
-        self._path = Path(persist_path) if persist_path else None
         self._max = max_pending
         self._rows: dict[uuid.UUID, PendingMetric] = {}
         self._reservations: set[uuid.UUID] = set()
-        if self._path is not None:
-            self._load()
 
     def is_full(self) -> bool:
         return len(self._rows) + len(self._reservations) >= self._max
@@ -199,72 +193,16 @@ class MeterQueue:
         if reservation is not None:
             self.release(reservation)
         self._rows[item.metric_id] = item
-        self._flush()
         return item
 
     def ack(self, metric_id: uuid.UUID) -> None:
         if metric_id in self._rows:
             del self._rows[metric_id]
-            self._flush()
 
-    def _load(self) -> None:
-        if self._path is None or not self._path.is_file():
-            return
-        try:
-            raw = json.loads(self._path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            return
-        if not isinstance(raw, list):
-            return
-        for item in raw:
-            if not isinstance(item, dict):
-                continue
-            cleaned = sanitize_queue_payload(item)
-            if set(cleaned) != QUEUE_KEYS:
-                continue
-            try:
-                tunnel_raw = cleaned["tunnel_id"]
-                lease_raw = cleaned["lease_id"]
-                pending = PendingMetric(
-                    metric_id=uuid.UUID(str(cleaned["metric_id"])),
-                    tenant_id=uuid.UUID(str(cleaned["tenant_id"])),
-                    tunnel_id=uuid.UUID(str(tunnel_raw)) if tunnel_raw else None,
-                    lease_id=uuid.UUID(str(lease_raw)) if lease_raw else None,
-                    bytes_in=int(cleaned["bytes_in"]),
-                    bytes_out=int(cleaned["bytes_out"]),
-                    handshake_count=int(cleaned["handshake_count"]),
-                    recorded_at=datetime.fromisoformat(
-                        str(cleaned["recorded_at"]).replace("Z", "+00:00")
-                    ),
-                )
-            except (ValueError, KeyError, TypeError):
-                continue
-            self._rows[pending.metric_id] = pending
-        overflow = len(self._rows) - self._max
-        if overflow > 0:
-            # Refuse to evict billable rows. Drop the load of extras only if
-            # the file was written over the cap (should not happen).
-            extra = list(self._rows)[self._max :]
-            for metric_id in extra:
-                del self._rows[metric_id]
-
-    def _flush(self) -> None:
-        if self._path is None:
-            return
-        rows = [item.as_export() for item in self._rows.values()]
-        self._path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self._path.with_suffix(self._path.suffix + ".tmp")
-        tmp.write_text(json.dumps(rows, indent=2), encoding="utf-8")
-        tmp.replace(self._path)
-
-
-def resolve_meter_queue(path: str | os.PathLike[str] | None = None) -> MeterQueue:
-    persist = path if path is not None else os.environ.get("HYPERMESH_METER_QUEUE_PATH")
-    if persist is not None and str(persist).strip() == "":
-        persist = None
+def resolve_meter_queue() -> MeterQueue:
     raw_max = os.environ.get("HYPERMESH_METER_QUEUE_MAX", "").strip()
     max_pending = int(raw_max) if raw_max else _MAX_PENDING
-    return MeterQueue(persist_path=persist, max_pending=max_pending)
+    return MeterQueue(max_pending=max_pending)
 
 
 async def flush_meter_queue(

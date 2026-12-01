@@ -969,86 +969,9 @@ def _not_ready_reason(
     return "peer_down"
 
 
-async def _begin_digest(request, tenant, lease, cached, payload):
-    meters = cached.digest_meters if cached else ()
-    if not meters:
-        return None
-    queue = getattr(request.app.state, 'digest_queue', None)
-    if queue is None or getattr(request.app.state, 'trusted_meter', None) is None:
-        raise HTTPException(503, 'Trusted digest producer is not configured')
-    from hypermesh_gateway_service.trusted_meter.client import execution_payload
-    try:
-        execution_payload(payload)
-        identifier=queue.begin(tenant, lease, meters, organization=cached.renter_organization_id)
-    except ValueError as exc:
-        raise HTTPException(409, str(exc)) from exc
-    return identifier
-
-
-async def _proxy_digest(request, tenant, lease, cached, identifier, payload, address, runtime):
-    if identifier is None:
-        return await proxy_chat(lease_id=lease, payload=payload, client_address=address, runtime_client=runtime)
-    async def recheck():
-        await _gate_router_run(request, tenant, lease)
-        if _tickets(request).get(tenant, lease) != cached:
-            raise HTTPException(409, 'Lease ticket changed during trusted admission')
-        require_chat_posture(_tickets(request), tenant, lease, peer_up=True)
-    try:
-        await recheck()
-        return await request.app.state.trusted_meter.execute(tenant, lease, cached, identifier, payload, recheck)
-    except HTTPException:
-        raise
-    except Exception:
-        raise HTTPException(503, 'Trusted runtime unavailable; counts remain pending') from None
-
-
-async def _finish_digest(request, identifier, proxied):
-    if identifier is None:
-        return
-    if proxied.count_parser is None:
-        return
-    tokens = proxied.count_parser.finish() if proxied.count_complete else None
-    queue = request.app.state.digest_queue
-    queue.finish(identifier, tokens)
-
-
-@router.post('/leases/{lease_id}/meter-repair/{batch_id}')
-async def repair_digest(request: Request, lease_id: uuid.UUID, batch_id: uuid.UUID):
-    _require_service_cred(request)
-    tenant = _tenant_id(request)
-    if await request.body():
-        raise HTTPException(400, 'Repair does not accept quantities or a request body')
-    consumer = getattr(request.app.state, 'trusted_meter', None)
-    if consumer is None:
-        raise HTTPException(503, 'Trusted digest producer is not configured')
-    gateway = await _control(request).gateway_identity(tenant)
-    cached = _tickets(request).get(tenant, lease_id)
-    try:
-        return await consumer.repair(tenant, lease_id, batch_id, gateway, cached)
-    except (ValueError, KeyError, TypeError):
-        raise HTTPException(409, 'Count repair remains unresolved') from None
-    except (RuntimeError, TimeoutError, OSError):
-        raise HTTPException(503, 'Count repair temporarily unavailable') from None
-
-
-@router.post('/leases/{lease_id}/meter-drain')
-async def drain_digest(request: Request, lease_id: uuid.UUID):
-    _require_service_cred(request)
-    tenant = _tenant_id(request)
-    cached = _tickets(request).get(tenant, lease_id)
-    queue = getattr(request.app.state, 'digest_queue', None)
-    if queue is None:
-        raise HTTPException(503, 'Trusted digest producer is not configured')
-    if cached is not None and not cached.digest_meters:
-        raise HTTPException(409, 'Assigned digest lease required')
-    identity = await _control(request).gateway_identity(tenant)
-    if cached is not None and cached.assigned_gateway_id != identity:
-        raise HTTPException(403, 'Gateway assignment mismatch')
-    queue.fence(tenant, lease_id)
-    await queue.flush(_control(request), tenant=tenant, lease=lease_id, verified_only=True)
-    if not queue.drained(tenant, lease_id):
-        raise HTTPException(409, 'Count requests are still pending')
-    return {'tenant_id':str(tenant), 'lease_id':str(lease_id), 'gateway_id':str(identity), 'drained':True}
+def _require_supported_meter(ticket):
+    if ticket is not None and ticket.digest_meters:
+        raise HTTPException(409, "Digest meters are unavailable in v0")
 
 
 async def _chat(request: Request, body: ChatCompletionRequest) -> StreamingResponse:
@@ -1072,6 +995,7 @@ async def _chat(request: Request, body: ChatCompletionRequest) -> StreamingRespo
         )
         raise instance_not_ready(reason) from exc
     _bind_renter_to_ticket(request, grant, claims, tenant_id, cache)
+    _require_supported_meter(cached)
     _require_door_capacity(request, lease_id)
     await _gate_router_run(request, tenant_id, lease_id)
     body = _router_body(request, grant, tenant_id, body)
@@ -1120,21 +1044,18 @@ async def _chat(request: Request, body: ChatCompletionRequest) -> StreamingRespo
     runtime = getattr(request.app.state, "runtime_client", None)
     await _gate_router_run(request, tenant_id, lease_id)
     reservation = _reserve_meter(request)
-    digest_id = None
     try:
-        digest_id = await _begin_digest(request, tenant_id, lease_id, cached, body.model_dump(mode="json"))
-        proxied = await _proxy_digest(request, tenant_id, lease_id, cached, digest_id,
-                                      body.model_dump(mode="json"), claims.client_address, runtime)
-    except BaseException as exc:
-        if digest_id is not None and getattr(exc, 'count_not_started', False):
-            request.app.state.digest_queue.discard_unstarted(digest_id)
+        proxied = await proxy_chat(
+            lease_id=lease_id, payload=body.model_dump(mode="json"),
+            client_address=claims.client_address, runtime_client=runtime,
+        )
+    except BaseException:
         _meters(request).release(reservation)
         raise
     _, _, handshakes = peer_counters(peer_key or "")
 
 
     async def _meter(bytes_out: int) -> None:
-        await _finish_digest(request, digest_id, proxied)
         await report_session_metrics(
             _control(request),
             tenant_id,
@@ -1147,8 +1068,6 @@ async def _chat(request: Request, body: ChatCompletionRequest) -> StreamingRespo
             quota=_quota(request),
             reservation=reservation,
         )
-        if digest_id is not None:
-            await request.app.state.digest_queue.flush(_control(request), verified_only=True)
 
     return _stream_chat(proxied, after_bytes=_meter)
 
@@ -1307,6 +1226,7 @@ async def _ir_chat(request: Request, body: ChatCompletionRequest):
         )
         raise instance_not_ready(reason) from exc
     _bind_auditor_to_ticket(request, grant, claims, tenant_id, cache)
+    _require_supported_meter(cached)
     _require_door_capacity(request, lease_id)
     await _gate_router_run(request, tenant_id, lease_id)
     body = _router_body(request, grant, tenant_id, body)
@@ -1355,15 +1275,13 @@ async def _ir_chat(request: Request, body: ChatCompletionRequest):
             return gated
     runtime = getattr(request.app.state, "runtime_client", None)
     reservation = _reserve_meter(request)
-    digest_id = None
     try:
         await _gate_router_run(request, tenant_id, lease_id)
-        digest_id = await _begin_digest(request, tenant_id, lease_id, cached, body.model_dump(mode="json"))
-        proxied = await _proxy_digest(request, tenant_id, lease_id, cached, digest_id,
-                                      body.model_dump(mode="json"), claims.client_address, runtime)
-    except BaseException as exc:
-        if digest_id is not None and getattr(exc, 'count_not_started', False):
-            request.app.state.digest_queue.discard_unstarted(digest_id)
+        proxied = await proxy_chat(
+            lease_id=lease_id, payload=body.model_dump(mode="json"),
+            client_address=claims.client_address, runtime_client=runtime,
+        )
+    except BaseException:
         _meters(request).release(reservation)
         store.record(
             organization_id=organization_id,
@@ -1390,7 +1308,6 @@ async def _ir_chat(request: Request, body: ChatCompletionRequest):
 
 
     async def _meter(bytes_out: int) -> None:
-        await _finish_digest(request, digest_id, proxied)
         await report_session_metrics(
             _control(request),
             tenant_id,
@@ -1403,8 +1320,6 @@ async def _ir_chat(request: Request, body: ChatCompletionRequest):
             quota=_quota(request),
             reservation=reservation,
         )
-        if digest_id is not None:
-            await request.app.state.digest_queue.flush(_control(request), verified_only=True)
 
     return _stream_chat(proxied, after_bytes=_meter)
 

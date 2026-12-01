@@ -77,6 +77,12 @@ def verify(before_path, after_path, transition_path, fixture_path):
             'Invalid added file digest',
         )
         runtime[path] = digest
+    for path, change in transition.get('removed_files', {}).items():
+        require(path in runtime and runtime[path] == change.get('before_sha256'),
+                'Removed file does not match the prior package')
+        require(change.get('reason') and change.get('regression_test'),
+                'Removed file requires rationale and regression evidence')
+        del runtime[path]
     expected['packaged_file_sha256'] = runtime
     require(expected == after, 'Unexpected runtime or installer contract change')
 
