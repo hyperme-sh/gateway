@@ -240,8 +240,11 @@ def setup(tmp_path, monkeypatch):
 
 
 async def run(s):
+    async def recheck():
+        pass
+
     return await s.consumer.execute(
-        s.tenant, s.lease, s.cached, s.batch, s.payload, lambda: None
+        s.tenant, s.lease, s.cached, s.batch, s.payload, recheck
     )
 
 
@@ -373,7 +376,7 @@ async def test_revoked_key_refuses_before_quote(setup):
 async def test_post_admission_fence_never_executes(setup):
     s = setup
 
-    def fence():
+    async def fence():
         s.q.fence(s.tenant, s.lease)
 
     with pytest.raises(Refusal, match="fenced"):

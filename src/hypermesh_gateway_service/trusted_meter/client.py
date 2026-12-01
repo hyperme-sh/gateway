@@ -282,7 +282,7 @@ class Consumer:
             state["phase"] = "admitted"
             self.journal.save(batch, state)
             await self.channel(guest, context)
-            recheck()
+            await recheck()
             require(
                 not self.queue.fenced(tenant, lease)
                 and time.time() < session["expires_at"],

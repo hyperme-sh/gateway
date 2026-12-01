@@ -5,9 +5,8 @@ paid active ticket for purpose ``renter`` or ``service``. There is no
 second identity. ``hm_gw_``, ``hm_dev_`` and ``hm_site_`` stay rejected.
 
 The router applies what it can on this process and says so. Recipient
-acknowledgement is a separate hop and is not delivered here. State is
-local to this process: a restart drops it, and another replica does not
-see it. Verbs that need a catalog, a policy gate, or a host command the
+acknowledgement is a separate hop and is not delivered here. Run control
+is owned by Plane. Caller prompt state is process-local. Verbs that need a catalog, a policy gate, or a host command the
 router does not have return ``not_wired`` and change nothing.
 """
 
@@ -17,6 +16,8 @@ import logging
 import re
 import time
 import uuid
+
+import httpx
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -27,6 +28,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from hypermesh_gateway_service.chat import ChatCompletionRequest
+from hypermesh_gateway_service.control_plane import RUN_ACTIONS, RunControlConflict
 from hypermesh_gateway_service.errors import (
     LEASE_NOT_OWNED_MESSAGE,
     DoorError,
@@ -35,6 +37,7 @@ from hypermesh_gateway_service.errors import (
     no_active_lease_message,
 )
 from hypermesh_gateway_service.posture import require_chat_posture
+from hypermesh_gateway_service.quota import QuotaExceeded
 from hypermesh_gateway_service.route_resolve import (
     KeyPolicy,
     LeaseNotOwned,
@@ -103,7 +106,7 @@ class VerbSpec:
 
 
 VERB_SPECS: tuple[VerbSpec, ...] = (
-    VerbSpec("pause", "run_control", True, "Refuse new completions for this lease until resume. Does not command the host. State is local to this gateway process."),
+    VerbSpec("pause", "run_control", True, "Refuse new completions for this lease until resume. Does not command the host. Plane shares this state across gateways."),
     VerbSpec("resume", "run_control", True, "Accept new completions for this lease again. Does not command the host."),
     VerbSpec("drain", "run_control", True, "Refuse new completions. A completion already handed to the host is not revoked."),
     VerbSpec("cancel", "run_control", True, "Refuse new completions. A completion already handed to the host is not revoked."),
@@ -212,20 +215,12 @@ class RouterVerbStore:
 
     def __init__(self, *, clock=None) -> None:
         self._clock = clock or time.monotonic
-        self._runs: dict[tuple[uuid.UUID, uuid.UUID], str] = {}
         self._callers: dict[tuple[uuid.UUID, str], CallerSession] = {}
         self._cache: dict[uuid.UUID, OrderedDict[str, _CacheEntry]] = {}
         self._audit: dict[uuid.UUID, list[AuditOverride]] = {}
 
     def now(self) -> float:
         return float(self._clock())
-
-    def run_state(self, tenant_id: uuid.UUID, lease_id: uuid.UUID) -> str:
-        return self._runs.get((tenant_id, lease_id), "running")
-
-    def set_run(self, tenant_id: uuid.UUID, lease_id: uuid.UUID, state: str) -> str:
-        self._runs[(tenant_id, lease_id)] = state
-        return state
 
     def caller(self, tenant_id: uuid.UUID, subject: str) -> CallerSession:
         key = (tenant_id, subject)
@@ -401,10 +396,16 @@ def resolve_for_caller(
     return select_lease(candidates, passed_model)
 
 
-def gate_new_work(store: RouterVerbStore, tenant_id: uuid.UUID, lease_id: uuid.UUID) -> None:
-    """Refuse a new completion. Does not touch a stream already handed to the host."""
+async def read_run_state(plane, tenant_id, lease_id):
+    try:
+        return await plane.lease_run_state(tenant_id, lease_id)
+    except (httpx.HTTPError, ValueError):
+        raise DoorError(503, "Plane lease run control is unavailable.", "run_control_unavailable") from None
 
-    state = store.run_state(tenant_id, lease_id)
+
+async def gate_new_work(plane, tenant_id: uuid.UUID, lease_id: uuid.UUID) -> None:
+    """Refuse new work according to Plane's current state for this lease."""
+    state = await read_run_state(plane, tenant_id, lease_id)
     if state == "running":
         return
     if state == "paused":
@@ -677,32 +678,6 @@ def _cache_key(raw: str) -> str:
     return raw
 
 
-def _transition(state: str, verb: str) -> str:
-    if verb == "pause":
-        if state == "cancelled":
-            raise VerbError(
-                409,
-                "rejected",
-                "Resume the lease before pausing it.",
-                run=state,
-            )
-        return "paused"
-    if verb == "resume":
-        return "running"
-    if verb == "drain":
-        if state == "cancelled":
-            raise VerbError(
-                409,
-                "rejected",
-                "A cancelled lease does not drain. Resume it to accept work.",
-                run=state,
-            )
-        return "draining"
-    if verb == "cancel":
-        return "cancelled"
-    raise VerbError(400, "invalid_args", "Unknown run-control verb.")
-
-
 def _run_detail(state: str) -> str:
     if state == "paused":
         return (
@@ -751,17 +726,6 @@ def _apply(
     command_id: str,
 ) -> dict[str, Any]:
     session = store.caller(tenant_id, subject)
-    if spec.verb in {"pause", "resume", "drain", "cancel"}:
-        _parse(_Empty, args)
-        state = _transition(store.run_state(tenant_id, lease_id), spec.verb)
-        store.set_run(tenant_id, lease_id, state)
-        return {
-            "status": "accepted",
-            "wired": True,
-            "recipient_ack": "not_delivered",
-            "run": state,
-            "detail": _run_detail(state),
-        }
     if spec.verb == "use_model":
         parsed = _parse(_UseModel, args)
         if parsed.clear and parsed.model:
@@ -1117,13 +1081,14 @@ def _session_view(
     tenant_id: uuid.UUID,
     subject: str,
     lease_id: uuid.UUID | None,
+    run: str | None,
 ) -> dict[str, Any]:
     session = store.caller_existing(tenant_id, subject) or CallerSession()
     return {
         "object": "hypermesh.router_session",
         "lease_id": str(lease_id) if lease_id is not None else None,
         "subject": subject,
-        "run": store.run_state(tenant_id, lease_id) if lease_id is not None else None,
+        "run": run,
         "model_pin": session.model_pin,
         "routing": {
             "prefer_host": session.prefer_host,
@@ -1284,6 +1249,27 @@ def _respond(
     return JSONResponse(status_code=http_status, content=body)
 
 
+def _allow_run_control(request, lease_id):
+    try:
+        request.app.state.run_control_quota.allow(lease_id)
+    except QuotaExceeded:
+        raise DoorError(429, "Lease run control is rate limited.", "run_control_rate_limited") from None
+
+
+async def _apply_run_action(plane, call, verb, args):
+    _parse(_Empty, args)
+    try:
+        state = await plane.apply_run_action(call.tenant_id, call.lease_id, verb)
+    except RunControlConflict:
+        detail = "Resume the lease before pausing it." if verb == "pause" else (
+            "A cancelled lease does not drain. Resume it to accept work."
+        )
+        raise VerbError(409, "rejected", detail, run="cancelled") from None
+    except (httpx.HTTPError, ValueError):
+        raise DoorError(503, "Plane lease run control is unavailable.", "run_control_unavailable") from None
+    return _accepted(_run_detail(state), run=state)
+
+
 async def post_verb(request: Request, body: VerbRequest) -> JSONResponse:
     from hypermesh_gateway_service.routes import _authorize_caller
 
@@ -1303,20 +1289,24 @@ async def post_verb(request: Request, body: VerbRequest) -> JSONResponse:
         )
     call = await _open_verb(
         request, lease_id=body.lease_id, model=body.model,
-        follow_chat_route=spec.verb in {"pause", "resume", "drain", "cancel"},
+        follow_chat_route=spec.verb in RUN_ACTIONS,
     )
     command_id = str(uuid.uuid4())
     try:
-        result = _apply(
-            spec,
-            call.store,
-            tenant_id=call.tenant_id,
-            subject=call.subject,
-            lease_id=call.lease_id,
-            cache=call.cache,
-            args=body.args,
-            command_id=command_id,
-        )
+        if spec.verb in RUN_ACTIONS:
+            _allow_run_control(request, call.lease_id)
+            result = await _apply_run_action(request.app.state.control_plane, call, spec.verb, body.args)
+        else:
+            result = _apply(
+                spec,
+                call.store,
+                tenant_id=call.tenant_id,
+                subject=call.subject,
+                lease_id=call.lease_id,
+                cache=call.cache,
+                args=body.args,
+                command_id=command_id,
+            )
     except VerbError as exc:
         return _respond(
             spec=spec,
@@ -1381,11 +1371,16 @@ async def get_session(
         # do not report an unrelated fallback lease as the caller's chat route.
         call = await _open_verb(request, lease_id=lease_id, model=None)
         selected = None
+    run = None
+    if selected is not None:
+        _allow_run_control(request, selected)
+        run = await read_run_state(request.app.state.control_plane, call.tenant_id, selected)
     return _session_view(
         call.store,
         tenant_id=call.tenant_id,
         subject=call.subject,
         lease_id=selected,
+        run=run,
     )
 
 

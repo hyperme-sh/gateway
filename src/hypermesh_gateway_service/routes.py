@@ -160,10 +160,10 @@ def _quota(request: Request) -> ChatQuota:
     return quota
 
 
-def _gate_router_run(request: Request, tenant_id: uuid.UUID, lease_id: uuid.UUID) -> None:
+async def _gate_router_run(request: Request, tenant_id: uuid.UUID, lease_id: uuid.UUID) -> None:
     """Run-control gate. A paused, draining, or cancelled lease gets no new hop."""
 
-    gate_new_work(verb_store(request), tenant_id, lease_id)
+    await gate_new_work(request.app.state.control_plane, tenant_id, lease_id)
 
 
 def _router_body(
@@ -988,13 +988,13 @@ async def _begin_digest(request, tenant, lease, cached, payload):
 async def _proxy_digest(request, tenant, lease, cached, identifier, payload, address, runtime):
     if identifier is None:
         return await proxy_chat(lease_id=lease, payload=payload, client_address=address, runtime_client=runtime)
-    def recheck():
-        _gate_router_run(request, tenant, lease)
+    async def recheck():
+        await _gate_router_run(request, tenant, lease)
         if _tickets(request).get(tenant, lease) != cached:
             raise HTTPException(409, 'Lease ticket changed during trusted admission')
         require_chat_posture(_tickets(request), tenant, lease, peer_up=True)
     try:
-        recheck()
+        await recheck()
         return await request.app.state.trusted_meter.execute(tenant, lease, cached, identifier, payload, recheck)
     except HTTPException:
         raise
@@ -1072,9 +1072,9 @@ async def _chat(request: Request, body: ChatCompletionRequest) -> StreamingRespo
         )
         raise instance_not_ready(reason) from exc
     _bind_renter_to_ticket(request, grant, claims, tenant_id, cache)
-    _gate_router_run(request, tenant_id, lease_id)
-    body = _router_body(request, grant, tenant_id, body)
     _require_door_capacity(request, lease_id)
+    await _gate_router_run(request, tenant_id, lease_id)
+    body = _router_body(request, grant, tenant_id, body)
     await _screen(
         request, body, tenant_id=tenant_id, lease_id=lease_id, subject=grant.subject, door="chat"
     )
@@ -1118,7 +1118,7 @@ async def _chat(request: Request, body: ChatCompletionRequest) -> StreamingRespo
             if gated is not None:
                 return gated
     runtime = getattr(request.app.state, "runtime_client", None)
-    _gate_router_run(request, tenant_id, lease_id)
+    await _gate_router_run(request, tenant_id, lease_id)
     reservation = _reserve_meter(request)
     digest_id = None
     try:
@@ -1307,9 +1307,9 @@ async def _ir_chat(request: Request, body: ChatCompletionRequest):
         )
         raise instance_not_ready(reason) from exc
     _bind_auditor_to_ticket(request, grant, claims, tenant_id, cache)
-    _gate_router_run(request, tenant_id, lease_id)
-    body = _router_body(request, grant, tenant_id, body)
     _require_door_capacity(request, lease_id)
+    await _gate_router_run(request, tenant_id, lease_id)
+    body = _router_body(request, grant, tenant_id, body)
     await _screen(
         request, body, tenant_id=tenant_id, lease_id=lease_id, subject=grant.subject, door="ir"
     )
@@ -1357,7 +1357,7 @@ async def _ir_chat(request: Request, body: ChatCompletionRequest):
     reservation = _reserve_meter(request)
     digest_id = None
     try:
-        _gate_router_run(request, tenant_id, lease_id)
+        await _gate_router_run(request, tenant_id, lease_id)
         digest_id = await _begin_digest(request, tenant_id, lease_id, cached, body.model_dump(mode="json"))
         proxied = await _proxy_digest(request, tenant_id, lease_id, cached, digest_id,
                                       body.model_dump(mode="json"), claims.client_address, runtime)

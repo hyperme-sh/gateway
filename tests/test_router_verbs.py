@@ -777,7 +777,7 @@ async def test_ir_rechecks_run_state_after_capture(
     _capture(app, seen)
 
     async def intervene(*args, **kwargs):
-        app.state.verb_store.set_run(tenant_id, lease, state)
+        app.state.control_plane.run_states[(tenant_id, lease)] = state
         return []
 
     monkeypatch.setattr(routes, "_load_policies", intervene)
@@ -816,8 +816,8 @@ async def test_run_control_follows_implicit_chat_route(
     response = await _verb(http_client, headers, control)
     assert response.status_code == 200
     assert response.json()["lease_id"] == str(older)
-    assert app.state.verb_store.run_state(tenant_id, older) == state
-    assert app.state.verb_store.run_state(tenant_id, newer) == "running"
+    assert (await app.state.control_plane.lease_run_state(tenant_id, older)) == state
+    assert (await app.state.control_plane.lease_run_state(tenant_id, newer)) == "running"
     session = await http_client.get("/v1/router/session", headers=headers)
     assert session.status_code == 200
     assert session.json()["lease_id"] == str(older)
@@ -889,3 +889,57 @@ async def test_jwt_router_state_uses_stable_subject(
     assert "private-prompt" in json.dumps(seen[0]["json"])
     claims.pop("sub")
     assert (await http_client.get("/v1/router/session", headers=headers)).status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_pause_is_visible_to_a_second_gateway_replica(
+    http_client, app, tenant_headers, tenant_id,
+):
+    from asgi_lifespan import LifespanManager
+    from hypermesh_gateway_service.app import create_app
+    from hypermesh_ticket import renter_key_fingerprint
+
+    lease = uuid.uuid4()
+    ticket = _plant(app, tenant_id, lease)
+    headers = _renter(tenant_headers)
+    replica = create_app(control_plane=app.state.control_plane, gateway_service_secret="hm_gw_test")
+    async with LifespanManager(replica):
+        replica.state.ticket_cache.put(tenant_id, ticket)
+        replica.state.ticket_cache.accept_keys(tenant_id, [renter_key_fingerprint(TEST_RENTER_KEY)])
+        seen = []
+        _capture(replica, seen)
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=replica), base_url="http://replica.test",
+        ) as second:
+            assert (await _verb(http_client, headers, "pause", lease_id=lease)).status_code == 200
+            rejected = await _chat(second, headers, lease)
+            assert rejected.status_code == 409
+            assert rejected.json()["error"]["code"] == "run_paused"
+            assert seen == []
+            assert (await _verb(http_client, headers, "resume", lease_id=lease)).status_code == 200
+            assert (await _chat(second, headers, lease)).status_code == 200
+            assert len(seen) == 1
+        await replica.state.runtime_client.aclose()
+
+
+async def test_run_control_limits_apply_before_plane_calls(http_client, app, tenant_headers, tenant_id, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from hypermesh_gateway_service.quota import ChatQuota
+
+    lease = uuid.uuid4()
+    _plant(app, tenant_id, lease)
+    headers = _renter(tenant_headers)
+    plane = app.state.control_plane
+    read = AsyncMock(return_value="running")
+    write = AsyncMock(return_value="paused")
+    monkeypatch.setattr(plane, "lease_run_state", read)
+    monkeypatch.setattr(plane, "apply_run_action", write)
+    app.state.run_control_quota = ChatQuota(rate_limit=1)
+    app.state.chat_quota = ChatQuota(rate_limit=1)
+    app.state.chat_quota.allow(lease)
+    assert (await _chat(http_client, headers, lease)).status_code == 429
+    read.assert_not_awaited()
+    assert (await _verb(http_client, headers, "pause", lease_id=lease)).status_code == 200
+    assert (await _verb(http_client, headers, "pause", lease_id=lease)).status_code == 429
+    assert write.await_count == 1

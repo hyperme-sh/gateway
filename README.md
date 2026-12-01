@@ -22,7 +22,7 @@ The sibling path is `POST /api/v1/hypermesh-gateway/v1/router/verbs`. `GET /v1/r
 
 The router interprets the verb and applies its own policy. It does not command the leased host. `recipient_ack` is `not_delivered` on a wired verb: delivery and any recipient acknowledgement stay a separate hop from this response. A `not_wired` verb is HTTP 200, changes nothing, and says so in `detail`.
 
-Run control is per lease. `pause`, `drain`, and `cancel` make this process refuse new completions on both chat doors (`409` `run_paused`, `run_draining`, or `run_cancelled`). `resume` accepts them again. A completion already handed to the host is not revoked. `cancel` then `pause` or `drain` is rejected until `resume`. State is local to this gateway process. A restart drops it. Another replica does not see it. Pause and drain do not claim the host stopped.
+Run control is per lease. `pause`, `drain`, and `cancel` make gateway replicas refuse new completions on both chat doors (`409` `run_paused`, `run_draining`, or `run_cancelled`). `resume` accepts them again. A completion already handed to the host is not revoked. `cancel` then `pause` or `drain` is rejected until `resume`. Plane PostgreSQL stores the lease run state. Replicas read it before forwarding new work. Pause and drain leave host execution alone.
 
 Caller session (model pin, routing, prompt text, attachments, frames) is per tenant and credential subject: the signed JWT issuer and `sub` (never email or display username), or the API key prefix, scoped by credential kind. JWTs without a nonempty `sub` cannot access router state. It is also process-local.
 
