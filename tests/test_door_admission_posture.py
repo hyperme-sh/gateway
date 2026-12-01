@@ -12,12 +12,8 @@ from hypermesh_gateway_service.posture import require_chat_posture
 from hypermesh_gateway_service.tickets import CachedTicket, TicketCache
 from gateway_host_fixture import FYBER_TEST_GATEWAY_ID
 from hypermesh_gateway_service.tenants import MARKETPLACE_TENANT_ID
-from hypermesh_ticket import TicketClaims, TicketNotReady, issue_ticket
-
-
-@pytest.fixture(autouse=True)
-def _ticket_hmac(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("HYPERMESH_TICKET_HMAC_KEY", "test-plane-hypermesh-ticket-hmac")
+from conftest import sign_test_ticket
+from hypermesh_ticket import TicketClaims, TicketNotReady
 
 
 def _ticket(
@@ -29,7 +25,7 @@ def _ticket(
     catalog_id: str | None = None,
 ) -> CachedTicket:
     exp = datetime.now(UTC) + timedelta(hours=1)
-    token = issue_ticket(
+    token = sign_test_ticket(
         TicketClaims(
             lease_id=lease_id,
             device_id=FYBER_AGX_DEVICE_ID,

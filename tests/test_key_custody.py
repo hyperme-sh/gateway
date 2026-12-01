@@ -8,9 +8,9 @@ import httpx
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
-from hypermesh_ticket import TicketClaims, TicketError, issue_ticket, verify_ticket
+from hypermesh_ticket import TicketClaims, TicketError, TicketNotReady, issue_ticket
 from hypermesh_gateway_service.wg_identity import local_identity, public_key
-from hypermesh_gateway_service.ticket_verifier import validate_verifier
+from hypermesh_gateway_service.ticket_verifier import honor_ticket, validate_verifier
 from hypermesh_gateway_service.control_plane import HttpControlPlane
 
 
@@ -40,18 +40,27 @@ def test_new_plane_cannot_supply_private_key_or_replace_lost_existing_identity()
     with pytest.raises(ValueError,match='must be retained'):local_identity([row],registration_supported=True)
 
 
-def test_public_only_verifier_cannot_sign_and_legacy_expires(monkeypatch):
+def test_public_only_verifier_cannot_sign_and_refuses_legacy(monkeypatch):
     private=Ed25519PrivateKey.generate(); public=private.public_key()
-    monkeypatch.delenv('HYPERMESH_TICKET_HMAC_KEY',raising=False)
     monkeypatch.setenv('HYPERMESH_TICKET_ED25519_PUBLIC_KEY',base64.b64encode(public.public_bytes(Encoding.Raw,PublicFormat.Raw)).decode())
     validate_verifier()
     now=datetime.now(UTC); fact=TicketClaims(uuid.uuid4(),uuid.uuid4(),uuid.uuid4(),'10.77.0.2/32','active',now+timedelta(minutes=5),tenant_id=uuid.uuid4())
     token=issue_ticket(fact,private_key=private)
-    assert verify_ticket(token,gateway_id=fact.gateway_id).lease_id==fact.lease_id
-    with pytest.raises(TicketError):issue_ticket(fact)
+    assert honor_ticket(token, gateway_id=fact.gateway_id).lease_id == fact.lease_id
+    with pytest.raises(TicketError):
+        issue_ticket(fact, private_key=public)
+    monkeypatch.setenv('HYPERMESH_TICKET_HMAC_KEY', 'legacy-unit-key')
+    monkeypatch.setenv('HYPERMESH_TICKET_HMAC_ACCEPT_UNTIL', '2099-01-01T00:00:00Z')
     legacy=issue_ticket(fact,key=b'legacy-unit-key')
-    with pytest.raises(TicketError,match='overlap'):
-        verify_ticket(legacy,gateway_id=fact.gateway_id,key=b'legacy-unit-key',hmac_accept_until=now,now=now)
+    with pytest.raises(TicketNotReady):
+        honor_ticket(legacy, gateway_id=fact.gateway_id, now=now)
+
+
+@pytest.mark.parametrize("name", ["HYPERMESH_TICKET_HMAC_KEY", "HYPERMESH_TICKET_HMAC_ACCEPT_UNTIL"])
+def test_gateway_refuses_legacy_ticket_settings_at_startup(monkeypatch, name):
+    monkeypatch.setenv(name, "")
+    with pytest.raises(ValueError, match="Remove legacy ticket verification"):
+        validate_verifier()
 
 
 @pytest.mark.parametrize('name',['HYPERMESH_TICKET_ED25519_PRIVATE_KEY','HYPERMESH_TICKET_ED25519_PRIVATE_KEY_FILE','HYPERMESH_DEV'])

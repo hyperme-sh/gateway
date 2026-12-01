@@ -79,7 +79,6 @@ async def test_unset_env_persists_ir_receipts_across_app_bounce(
 
     monkeypatch.setenv("HYPERMESH_WG_APPLY", "0")
     monkeypatch.setenv("HYPERMESH_ASSIGNMENT_REFRESH_S", "0")
-    monkeypatch.setenv("HYPERMESH_TICKET_HMAC_KEY", "test-plane-hypermesh-ticket-hmac")
     monkeypatch.delenv("HYPERMESH_IR_RECEIPT_PATH", raising=False)
     monkeypatch.setenv("HYPERMESH_DATA_DIR", str(tmp_path))
     first_app = create_app(
@@ -138,7 +137,6 @@ async def test_memory_sentinel_drops_receipts_on_bounce(
 
     monkeypatch.setenv("HYPERMESH_WG_APPLY", "0")
     monkeypatch.setenv("HYPERMESH_ASSIGNMENT_REFRESH_S", "0")
-    monkeypatch.setenv("HYPERMESH_TICKET_HMAC_KEY", "test-plane-hypermesh-ticket-hmac")
     monkeypatch.setenv("HYPERMESH_IR_RECEIPT_PATH", "memory")
     first_app = create_app(
         control_plane=control_plane,

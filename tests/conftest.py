@@ -1,14 +1,26 @@
 from __future__ import annotations
 
+import base64
+import sys
 import uuid
 
 import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from hypermesh_ticket import issue_ticket
 
 from controlplane_api import config as api_config
 
 from hypermesh_gateway_service.app import create_app
 from hypermesh_gateway_service.control_plane import FakeControlPlane, GatewayTunnel, LeaseView
 from hypermesh_gateway_service.tenants import MARKETPLACE_TENANT_ID
+
+
+_TICKET_PRIVATE_KEY = None
+
+
+def sign_test_ticket(claims):
+    assert _TICKET_PRIVATE_KEY is not None
+    return issue_ticket(claims, private_key=_TICKET_PRIVATE_KEY)
 
 
 @pytest.fixture(autouse=True)
@@ -67,7 +79,6 @@ def control_plane() -> FakeControlPlane:
 def app(control_plane, monkeypatch):
     monkeypatch.setenv("HYPERMESH_WG_APPLY", "0")
     monkeypatch.setenv("HYPERMESH_ASSIGNMENT_REFRESH_S", "0")
-    monkeypatch.setenv("HYPERMESH_TICKET_HMAC_KEY", "test-plane-hypermesh-ticket-hmac")
     return create_app(
         control_plane=control_plane,
         gateway_service_secret="hm_gw_test",
@@ -93,8 +104,9 @@ async def http_client(app, tenant_id):
 
 
 @pytest.fixture(autouse=True)
-def _bounded_legacy_ticket_fixture(monkeypatch, tmp_path_factory):
-    from datetime import UTC, datetime, timedelta
-    monkeypatch.setenv("HYPERMESH_TICKET_HMAC_KEY", "test-plane-hypermesh-ticket-hmac")
-    monkeypatch.setenv("HYPERMESH_TICKET_HMAC_ACCEPT_UNTIL", (datetime.now(UTC)+timedelta(days=1)).isoformat())
+def _ticket_verifier_fixture(monkeypatch, tmp_path_factory):
+    private_key = Ed25519PrivateKey.generate()
+    monkeypatch.setattr(sys.modules[__name__], "_TICKET_PRIVATE_KEY", private_key)
+    public_key = private_key.public_key().public_bytes_raw()
+    monkeypatch.setenv("HYPERMESH_TICKET_ED25519_PUBLIC_KEY", base64.b64encode(public_key).decode())
     monkeypatch.setenv("HYPERMESH_WG_PRIVATE_KEY_FILE", str(tmp_path_factory.mktemp("gateway-key") / "private"))

@@ -18,7 +18,8 @@ from gateway_host_fixture import (
 from hypermesh_gateway_service.posture import require_chat_posture
 from hypermesh_gateway_service.tickets import CachedTicket
 from hypermesh_gateway_service.verbs import VERB_SPECS
-from hypermesh_ticket import TicketClaims, TicketNotReady, issue_ticket
+from conftest import sign_test_ticket
+from hypermesh_ticket import TicketClaims, TicketNotReady
 from test_hypermesh_gateway import TEST_RENTER_KEY
 
 OTHER_KEY = "other_prefix.other-secret"
@@ -41,7 +42,7 @@ def _plant(
     activated_at: datetime | None = None,
 ) -> CachedTicket:
     exp = datetime.now(UTC) + timedelta(hours=1)
-    token = issue_ticket(
+    token = sign_test_ticket(
         TicketClaims(
             lease_id=lease_id,
             device_id=device_id,
@@ -661,7 +662,6 @@ async def test_exclude_host_stops_at_the_caller_cap(http_client, app, tenant_hea
 def test_verb_posture_does_not_require_the_peer(tenant_id, monkeypatch):
     from hypermesh_gateway_service.tickets import TicketCache
 
-    monkeypatch.setenv("HYPERMESH_TICKET_HMAC_KEY", "test-plane-hypermesh-ticket-hmac")
     lease_id = uuid.uuid4()
     cache = TicketCache()
 

@@ -15,7 +15,8 @@ from hypermesh_gateway_service.completions_signal import SIGNAL_INTERVAL_ENV
 from hypermesh_gateway_service.tickets import CachedTicket
 from gateway_host_fixture import FYBER_TEST_GATEWAY_ID
 from hypermesh_gateway_service.tenants import MARKETPLACE_TENANT_ID
-from hypermesh_ticket import TicketClaims, issue_ticket
+from conftest import sign_test_ticket
+from hypermesh_ticket import TicketClaims
 
 TEST_RENTER_KEY = "pk_test.renter-key"
 
@@ -30,7 +31,7 @@ def _renter(tenant_headers: dict[str, str]) -> dict[str, str]:
 
 def _signed_ticket(lease_id: uuid.UUID, client_address: str, *, device_id: uuid.UUID) -> CachedTicket:
     exp = datetime.now(UTC) + timedelta(hours=1)
-    token = issue_ticket(
+    token = sign_test_ticket(
         TicketClaims(
             lease_id=lease_id,
             device_id=device_id,

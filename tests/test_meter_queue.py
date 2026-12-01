@@ -195,7 +195,6 @@ async def test_meter_queue_reloads_from_file_on_new_app(
     path = tmp_path / "meter-queue.json"
     monkeypatch.setenv("HYPERMESH_WG_APPLY", "0")
     monkeypatch.setenv("HYPERMESH_ASSIGNMENT_REFRESH_S", "0")
-    monkeypatch.setenv("HYPERMESH_TICKET_HMAC_KEY", "test-plane-hypermesh-ticket-hmac")
     monkeypatch.setenv("HYPERMESH_METER_QUEUE_PATH", str(path))
     first_app = create_app(
         control_plane=control_plane,

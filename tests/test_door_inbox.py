@@ -148,7 +148,6 @@ async def test_allow_session_resumes_on_retry(
 ):
     monkeypatch.setenv("HYPERMESH_WG_APPLY", "0")
     monkeypatch.setenv("HYPERMESH_ASSIGNMENT_REFRESH_S", "0")
-    monkeypatch.setenv("HYPERMESH_TICKET_HMAC_KEY", "test-plane-hypermesh-ticket-hmac")
     lease_id = uuid.uuid4()
     inbox = FakeApprovalInbox()
     inbox.seed(
@@ -190,7 +189,6 @@ async def test_allow_once_resumes_once_then_holds_again(
 ):
     monkeypatch.setenv("HYPERMESH_WG_APPLY", "0")
     monkeypatch.setenv("HYPERMESH_ASSIGNMENT_REFRESH_S", "0")
-    monkeypatch.setenv("HYPERMESH_TICKET_HMAC_KEY", "test-plane-hypermesh-ticket-hmac")
     lease_id = uuid.uuid4()
     inbox = FakeApprovalInbox()
     inbox.seed(
@@ -246,7 +244,6 @@ async def test_deny_stays_denied_on_retry(
 ):
     monkeypatch.setenv("HYPERMESH_WG_APPLY", "0")
     monkeypatch.setenv("HYPERMESH_ASSIGNMENT_REFRESH_S", "0")
-    monkeypatch.setenv("HYPERMESH_TICKET_HMAC_KEY", "test-plane-hypermesh-ticket-hmac")
     lease_id = uuid.uuid4()
     inbox = FakeApprovalInbox()
     denied = inbox.seed(
@@ -292,7 +289,6 @@ async def test_inbox_hop_failure_holds_without_proxy(
 ):
     monkeypatch.setenv("HYPERMESH_WG_APPLY", "0")
     monkeypatch.setenv("HYPERMESH_ASSIGNMENT_REFRESH_S", "0")
-    monkeypatch.setenv("HYPERMESH_TICKET_HMAC_KEY", "test-plane-hypermesh-ticket-hmac")
     lease_id = uuid.uuid4()
     inbox = FakeApprovalInbox()
     inbox.latest_error = "down"
@@ -525,7 +521,6 @@ async def test_allow_once_consume_failure_holds(
 ):
     monkeypatch.setenv("HYPERMESH_WG_APPLY", "0")
     monkeypatch.setenv("HYPERMESH_ASSIGNMENT_REFRESH_S", "0")
-    monkeypatch.setenv("HYPERMESH_TICKET_HMAC_KEY", "test-plane-hypermesh-ticket-hmac")
     lease_id = uuid.uuid4()
     inbox = FakeApprovalInbox()
     inbox.seed(_view(lease_id=lease_id, status="allowed", decision="allow_once"))
