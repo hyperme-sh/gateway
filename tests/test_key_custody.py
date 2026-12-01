@@ -8,7 +8,7 @@ import httpx
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
-from hypermesh_ticket import TicketClaims, TicketError, TicketNotReady, issue_ticket
+from hypermesh_ticket import TicketClaims, TicketError, issue_ticket
 from hypermesh_gateway_service.wg_identity import local_identity, public_key
 from hypermesh_gateway_service.ticket_verifier import honor_ticket, validate_verifier
 from hypermesh_gateway_service.control_plane import HttpControlPlane
@@ -51,9 +51,8 @@ def test_public_only_verifier_cannot_sign_and_refuses_legacy(monkeypatch):
         issue_ticket(fact, private_key=public)
     monkeypatch.setenv('HYPERMESH_TICKET_HMAC_KEY', 'legacy-unit-key')
     monkeypatch.setenv('HYPERMESH_TICKET_HMAC_ACCEPT_UNTIL', '2099-01-01T00:00:00Z')
-    legacy=issue_ticket(fact,key=b'legacy-unit-key')
-    with pytest.raises(TicketNotReady):
-        honor_ticket(legacy, gateway_id=fact.gateway_id, now=now)
+    with pytest.raises(TypeError):
+        issue_ticket(fact, key=b'legacy-unit-key')
 
 
 @pytest.mark.parametrize("name", ["HYPERMESH_TICKET_HMAC_KEY", "HYPERMESH_TICKET_HMAC_ACCEPT_UNTIL"])

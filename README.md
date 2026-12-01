@@ -52,7 +52,7 @@ The separately configured [phone peer door](docs/phone-peers.md) accepts only
 Plane bootstrap requests backed by a current AIuditor grant. It uses a dedicated
 interface with expiring Conductor-only forwarding, and is disabled by default.
 
-The control plane assigns a gateway and a host, signs a lease ticket, and records the WireGuard tunnel. Ticket verification comes from the separate [`hypermesh-ticket`](https://github.com/hyperme-sh/hypermesh-ticket) package (the exact revision is pinned in `pyproject.toml`). This repository does not vendor control-plane service code.
+The control plane assigns a gateway and a host, signs a lease ticket, and records the WireGuard tunnel. Ticket verification comes from the separate [`hypermesh-ticket`](https://github.com/hyperme-sh/hypermesh-ticket) package (the release version tag is pinned in `pyproject.toml`). This repository does not vendor control-plane service code.
 
 On a timer the gateway pulls tickets and tunnels for each watched tenant, caches them, and applies one WireGuard peer per host on interface `wg-hm`. A completion request then:
 
@@ -89,7 +89,7 @@ Send **one** credential header, `Authorization` or `X-Api-Key`. A request that i
 
 ## Practical use
 
-Python 3.13 and [uv](https://docs.astral.sh/uv/) 0.11.26. Dependencies are public Git pins; `uv sync --frozen` needs network access to GitHub and no extra credentials.
+Python 3.13 and [uv](https://docs.astral.sh/uv/) 0.11.26. Dependencies are public Git repositories pinned by version tag; `uv sync --frozen` needs network access to GitHub and no extra credentials.
 
 ```bash
 git clone https://github.com/hyperme-sh/gateway.git

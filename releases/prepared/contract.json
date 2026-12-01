@@ -36,14 +36,14 @@
   },
   "provides_extra": [],
   "requires_dist": [
-    "controlplane-api @ git+https://github.com/hyperme-sh/controlplane-api.git@316912f30dd90113ab9203eff1bc998bb89b47cf",
-    "controlplane-db @ git+https://github.com/hyperme-sh/controlplane-db.git@95ef61433374274f4a4fc287e15982be6357e1cc",
-    "controlplane-events @ git+https://github.com/hyperme-sh/controlplane-events.git@2a49f9af5f6c4dc9d6c4ddebc83c41d6331e2c87",
-    "controlplane-identity @ git+https://github.com/hyperme-sh/controlplane-identity.git@14355f230e15a5acf3b1283e87d5f65aceff35ba",
-    "controlplane-tenancy @ git+https://github.com/hyperme-sh/controlplane-tenancy.git@f252909af772b2c820555af36de456d46f17cfcb",
+    "controlplane-api @ git+https://github.com/hyperme-sh/controlplane-api.git@v0.23.0",
+    "controlplane-db @ git+https://github.com/hyperme-sh/controlplane-db.git@v0.1.0",
+    "controlplane-events @ git+https://github.com/hyperme-sh/controlplane-events.git@v0.1.2",
+    "controlplane-identity @ git+https://github.com/hyperme-sh/controlplane-identity.git@v0.15.0",
+    "controlplane-tenancy @ git+https://github.com/hyperme-sh/controlplane-tenancy.git@v0.14.0",
     "cryptography>=44.0.0",
     "httpx>=0.28.0",
-    "hypermesh-ticket @ git+https://github.com/hyperme-sh/ticket.git@78cf2d163f6d04f017980e07b62f4093bb053fc5"
+    "hypermesh-ticket @ git+https://github.com/hyperme-sh/ticket.git@v0.1.0"
   ],
   "requires_python": [
     ">=3.13"

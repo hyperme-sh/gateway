@@ -8,7 +8,7 @@
     "template-service": "0.1.0",
     "payment-service": "0.2.0",
     "aiuditor-service": "0.1.0",
-    "controlplane-events": "0.1.0",
+    "controlplane-events": "0.1.2",
     "operator-ban-store": "0.1.0",
     "user-service": "0.1.0",
     "host-binding-store": "0.1.0",

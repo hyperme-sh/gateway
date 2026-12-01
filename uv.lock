@@ -1,22 +1,16 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.13"
 resolution-markers = [
     "python_full_version >= '3.15' and sys_platform == 'win32'",
-    "python_full_version == '3.14.*' and sys_platform == 'win32'",
     "python_full_version >= '3.15' and sys_platform == 'emscripten'",
-    "python_full_version == '3.14.*' and sys_platform == 'emscripten'",
     "python_full_version >= '3.15' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version == '3.14.*' and sys_platform == 'win32'",
+    "python_full_version == '3.14.*' and sys_platform == 'emscripten'",
     "python_full_version == '3.14.*' and sys_platform != 'emscripten' and sys_platform != 'win32'",
     "python_full_version < '3.14' and sys_platform == 'win32'",
     "python_full_version < '3.14' and sys_platform == 'emscripten'",
     "python_full_version < '3.14' and sys_platform != 'emscripten' and sys_platform != 'win32'",
-]
-
-[manifest]
-overrides = [
-    { name = "controlplane-events", git = "https://github.com/hyperme-sh/controlplane-events.git?rev=2a49f9af5f6c4dc9d6c4ddebc83c41d6331e2c87" },
-    { name = "controlplane-identity", git = "https://github.com/hyperme-sh/controlplane-identity.git?rev=14355f230e15a5acf3b1283e87d5f65aceff35ba" },
 ]
 
 [[package]]
@@ -361,7 +355,7 @@ wheels = [
 [[package]]
 name = "controlplane-api"
 version = "0.23.0"
-source = { git = "https://github.com/hyperme-sh/controlplane-api.git?rev=316912f30dd90113ab9203eff1bc998bb89b47cf#316912f30dd90113ab9203eff1bc998bb89b47cf" }
+source = { git = "https://github.com/hyperme-sh/controlplane-api.git?rev=v0.23.0#ae7cfb76416dafb36106b8191f2d44386fff868e" }
 dependencies = [
     { name = "colorlog" },
     { name = "controlplane-events" },
@@ -379,7 +373,7 @@ dependencies = [
 [[package]]
 name = "controlplane-db"
 version = "0.1.0"
-source = { git = "https://github.com/hyperme-sh/controlplane-db.git?rev=95ef61433374274f4a4fc287e15982be6357e1cc#95ef61433374274f4a4fc287e15982be6357e1cc" }
+source = { git = "https://github.com/hyperme-sh/controlplane-db.git?rev=v0.1.0#35d3756651957d3ed5b94ea2b55b299cc3156dac" }
 dependencies = [
     { name = "alembic" },
     { name = "asyncpg" },
@@ -390,8 +384,8 @@ dependencies = [
 
 [[package]]
 name = "controlplane-events"
-version = "0.1.0"
-source = { git = "https://github.com/hyperme-sh/controlplane-events.git?rev=2a49f9af5f6c4dc9d6c4ddebc83c41d6331e2c87#2a49f9af5f6c4dc9d6c4ddebc83c41d6331e2c87" }
+version = "0.1.2"
+source = { git = "https://github.com/hyperme-sh/controlplane-events.git?rev=v0.1.2#9926a89fd29a7bbf0d10d1faa579fd6ded6f32b1" }
 dependencies = [
     { name = "asyncpg" },
     { name = "greenlet" },
@@ -403,7 +397,7 @@ dependencies = [
 [[package]]
 name = "controlplane-identity"
 version = "0.15.0"
-source = { git = "https://github.com/hyperme-sh/controlplane-identity.git?rev=14355f230e15a5acf3b1283e87d5f65aceff35ba#14355f230e15a5acf3b1283e87d5f65aceff35ba" }
+source = { git = "https://github.com/hyperme-sh/controlplane-identity.git?rev=v0.15.0#0f6b629202a7d44947276aa12560ff0be354f813" }
 dependencies = [
     { name = "eth-abi" },
     { name = "eth-account" },
@@ -417,7 +411,7 @@ dependencies = [
 [[package]]
 name = "controlplane-tenancy"
 version = "0.14.0"
-source = { git = "https://github.com/hyperme-sh/controlplane-tenancy.git?rev=f252909af772b2c820555af36de456d46f17cfcb#f252909af772b2c820555af36de456d46f17cfcb" }
+source = { git = "https://github.com/hyperme-sh/controlplane-tenancy.git?rev=v0.14.0#3d9336ee17c64a67f1190c7d0d8e94b336de4e50" }
 dependencies = [
     { name = "controlplane-db" },
     { name = "sqlalchemy" },
@@ -993,14 +987,14 @@ image = [
 
 [package.metadata]
 requires-dist = [
-    { name = "controlplane-api", git = "https://github.com/hyperme-sh/controlplane-api.git?rev=316912f30dd90113ab9203eff1bc998bb89b47cf" },
-    { name = "controlplane-db", git = "https://github.com/hyperme-sh/controlplane-db.git?rev=95ef61433374274f4a4fc287e15982be6357e1cc" },
-    { name = "controlplane-events", git = "https://github.com/hyperme-sh/controlplane-events.git?rev=2a49f9af5f6c4dc9d6c4ddebc83c41d6331e2c87" },
-    { name = "controlplane-identity", git = "https://github.com/hyperme-sh/controlplane-identity.git?rev=14355f230e15a5acf3b1283e87d5f65aceff35ba" },
-    { name = "controlplane-tenancy", git = "https://github.com/hyperme-sh/controlplane-tenancy.git?rev=f252909af772b2c820555af36de456d46f17cfcb" },
+    { name = "controlplane-api", git = "https://github.com/hyperme-sh/controlplane-api.git?rev=v0.23.0" },
+    { name = "controlplane-db", git = "https://github.com/hyperme-sh/controlplane-db.git?rev=v0.1.0" },
+    { name = "controlplane-events", git = "https://github.com/hyperme-sh/controlplane-events.git?rev=v0.1.2" },
+    { name = "controlplane-identity", git = "https://github.com/hyperme-sh/controlplane-identity.git?rev=v0.15.0" },
+    { name = "controlplane-tenancy", git = "https://github.com/hyperme-sh/controlplane-tenancy.git?rev=v0.14.0" },
     { name = "cryptography", specifier = ">=44.0.0" },
     { name = "httpx", specifier = ">=0.28.0" },
-    { name = "hypermesh-ticket", git = "https://github.com/hyperme-sh/ticket.git?rev=78cf2d163f6d04f017980e07b62f4093bb053fc5" },
+    { name = "hypermesh-ticket", git = "https://github.com/hyperme-sh/ticket.git?rev=v0.1.0" },
 ]
 
 [package.metadata.requires-dev]
@@ -1016,9 +1010,10 @@ image = [{ name = "uvicorn", specifier = "==0.54.0" }]
 [[package]]
 name = "hypermesh-ticket"
 version = "0.1.0"
-source = { git = "https://github.com/hyperme-sh/ticket.git?rev=78cf2d163f6d04f017980e07b62f4093bb053fc5#78cf2d163f6d04f017980e07b62f4093bb053fc5" }
+source = { git = "https://github.com/hyperme-sh/ticket.git?rev=v0.1.0#f997549bac9fbdcd6a5411f4e0f007a3bf95c72a" }
 dependencies = [
     { name = "controlplane-identity" },
+    { name = "cryptography" },
 ]
 
 [[package]]
