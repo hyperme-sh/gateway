@@ -414,3 +414,9 @@ owners and quota refusals keep local pending state. Legacy provider totals have
 no trusted runtime identity and remain explicitly unresolved; they are never
 converted to trusted quantities. Drain fences survive every repair outcome.
 Digest activation remains off pending Infra #1638 configuration and qualification.
+
+## Container image selection
+
+Container builds and CI select images by version or channel tag. CI checks
+Dockerfiles, Compose files, and workflow image declarations for digest selectors.
+A resolved digest may be recorded as provenance.
