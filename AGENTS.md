@@ -112,3 +112,7 @@ Use exact versions and digests for downloadable bundles and to record or verify 
 
 Components never call, pin or import workflows or code from their
 parent/consumer repo. The parent pulls the component's version-tagged artifact.
+
+## Payments: Connect only
+
+This repository follows the [Connect-only payments decision](https://github.com/hyperme-sh/hypermesh-docs/blob/main/decisions/2026-11-30-connect-only-payments.md), merged at `038a682375cb73e88bdbda311483ceadb3a8e95a`. Hosted Hypermesh payments use Stripe Connect only, with no Stripe Checkout anywhere in Hypermesh's payment flow.
