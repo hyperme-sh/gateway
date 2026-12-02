@@ -11,7 +11,7 @@ from render_service_channel import render
 from service_channels import reference
 
 VECTORS = json.loads((ROOT/'tests_tools/service-reference-vectors.json').read_text())
-GATEWAY = 'ghcr.io/hyperme-sh/hypermesh-gateway/runtime'
+GATEWAY = 'acrfybercg47.azurecr.io/hypermesh-gateway'
 
 
 class ServiceChannelTests(unittest.TestCase):
@@ -35,10 +35,12 @@ class ServiceChannelTests(unittest.TestCase):
         for document in ({}, {'schema': 2, 'services': {'hypermesh-gateway': GATEWAY+':test'}},
                          {'schema': 1, 'services': {}},
                          {'schema': 1, 'services': {'hypermesh-gateway': GATEWAY+'@sha256:'+'a'*64}},
+                         {'schema': 1, 'services': {'hypermesh-gateway': 'ghcr.io/hyperme-sh/hypermesh-gateway/runtime:test'}},
                          {'schema': 1, 'services': {'hypermesh-gateway': GATEWAY+':test\n'}}):
             with self.subTest(document=document), self.assertRaises(ValueError):
                 render(json.dumps(document).encode(), policy)
-        for policy in ({}, {'hypermesh-gateway': 'evil.test/gateway'}):
+        for policy in ({}, {'hypermesh-gateway': 'evil.test/gateway'},
+                       {'hypermesh-gateway': 'ghcr.io/hyperme-sh/hypermesh-gateway/runtime'}):
             with self.assertRaises(ValueError):
                 render(b'{}', json.dumps(policy))
 

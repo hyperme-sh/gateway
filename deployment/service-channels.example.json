@@ -1,1 +1,1 @@
-{"schema": 1, "services": {"hypermesh-gateway": "ghcr.io/hyperme-sh/hypermesh-gateway/runtime:test"}}
+{"schema": 1, "services": {"hypermesh-gateway": "acrfybercg47.azurecr.io/hypermesh-gateway:test"}}
