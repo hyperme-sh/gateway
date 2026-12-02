@@ -6,15 +6,12 @@ from pathlib import Path
 from service_channels import ASSET, document, validate
 
 SERVICE = 'hypermesh-gateway'
-APPROVED_REPOSITORIES = (
-    'ghcr.io/hyperme-sh/hypermesh-gateway/runtime',
-    'acrfybercg47.azurecr.io/hypermesh-gateway',
-)
+APPROVED_REPOSITORY = 'acrfybercg47.azurecr.io/hypermesh-gateway'
 
 
 def render(raw, repositories):
     policy = document(repositories)
-    if not isinstance(policy, dict) or policy.get(SERVICE) not in APPROVED_REPOSITORIES:
+    if not isinstance(policy, dict) or policy.get(SERVICE) != APPROVED_REPOSITORY:
         raise ValueError('Gateway repository policy is missing or unsupported')
     channels = validate({ASSET: raw}, repositories)
     # An overlay changes only the owned image and refresh policy. Environment,

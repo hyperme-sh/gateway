@@ -48,10 +48,6 @@ Caller session (model pin, routing, prompt text, attachments, frames) is per ten
 
 ## How it works
 
-The separately configured [phone peer door](docs/phone-peers.md) accepts only
-Plane bootstrap requests backed by a current AIuditor grant. It uses a dedicated
-interface with expiring Conductor-only forwarding, and is disabled by default.
-
 The control plane assigns a gateway and a host, signs a lease ticket, and records the WireGuard tunnel. Ticket verification comes from the separate [`hypermesh-ticket`](https://github.com/hyperme-sh/hypermesh-ticket) package (the release version tag is pinned in `pyproject.toml`). This repository does not vendor control-plane service code.
 
 On a timer the gateway pulls tickets and tunnels for each watched tenant, caches them, and applies one WireGuard peer per host on interface `wg-hm`. A completion request then:
@@ -312,9 +308,9 @@ It contains only the approved image reference and `pull_policy: always`.
 Credentials, tenant assignments, private URLs, WireGuard capabilities and ports
 remain in the deployment-owned base configuration. Supply the generated asset
 for the environment in place of the example. The repository policy is trusted
-configuration, separate from that asset; the gateway accepts its owner GHCR
-runtime repository or the existing ACR mirror. Missing or malformed settings
-fail before output is written.
+configuration, separate from that asset. The Gateway overlay selects an explicit
+tag from `acrfybercg47.azurecr.io/hypermesh-gateway`. Missing or malformed
+settings fail before output is written.
 
 A complete shared asset may include independently updated plane and payment
 channels when its trusted repository map includes those services. The renderer
