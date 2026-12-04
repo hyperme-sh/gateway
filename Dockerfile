@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # Build only the context produced by scripts/prepare-runtime-context.py.
-FROM python:3.13-alpine AS builder
+FROM python:3.15-alpine AS builder
 COPY --from=ghcr.io/astral-sh/uv:0.11.26 /uv /usr/local/bin/uv
 WORKDIR /app
 ENV UV_HTTP_TIMEOUT=120
@@ -11,7 +11,7 @@ RUN uv venv --python /usr/local/bin/python /app/.venv \
     && uv pip install --python /app/.venv/bin/python --no-index --no-deps /packages/wheels/*.whl \
     && uv pip check --python /app/.venv/bin/python
 
-FROM python:3.13-alpine
+FROM python:3.15-alpine
 RUN apk add --no-cache ca-certificates iproute2 wireguard-tools nftables
 WORKDIR /app
 COPY --from=builder /app/.venv /app/.venv
