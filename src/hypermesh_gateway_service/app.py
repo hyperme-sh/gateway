@@ -2,10 +2,13 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.responses import JSONResponse
+from starlette.datastructures import MutableHeaders
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from controlplane_api.exceptions import ForbiddenException, UnauthorizedException
 from controlplane_api.logging import configure_logging
@@ -48,6 +51,27 @@ from hypermesh_gateway_service.verbs import router as verb_router
 from hypermesh_gateway_service.tickets import TicketCache
 
 logger = get_logger(__name__)
+
+
+class GatewayRevisionMiddleware:
+    """Attribute each handled response to this Gateway build."""
+
+    def __init__(self, app: ASGIApp, revision: str) -> None:
+        self.app = app
+        self.revision = revision
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        async def send_with_revision(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                MutableHeaders(scope=message)["X-Hypermesh-Gateway-Revision"] = self.revision
+            await send(message)
+
+        await self.app(scope, receive, send_with_revision)
+
 
 _OPENAPI_DESCRIPTION = (
     "Hypermesh / Hyperme.sh Fyber gateway. Proxies renter chat to a leased "
@@ -211,7 +235,7 @@ def create_app(
         return app.openapi_schema
 
     app.openapi = custom_openapi
-    # Outermost: refuse an oversized body before anything parses it.
+    # Refuse an oversized body before anything parses it.
     app.add_middleware(BodyLimitMiddleware)
 
     app.state.verb_store = RouterVerbStore()
@@ -236,6 +260,9 @@ def create_app(
     from controlplane_api.metrics import install_http_metrics
 
     install_http_metrics(app)
+    revision = os.environ.get("HYPERMESH_GATEWAY_SOURCE_SHA", "")
+    if re.fullmatch(r"[0-9a-f]{40}", revision) and revision != "0" * 40:
+        app.add_middleware(GatewayRevisionMiddleware, revision=revision)
     return app
 
 
