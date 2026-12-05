@@ -1239,7 +1239,7 @@ def _respond(
     if extra:
         body.update(extra)
     logger.info(
-        "router verb=%s status=%s lease=%s command=%s wired=%s",
+        "router verb=%r status=%r lease=%s command=%r wired=%s",
         verb,
         status,
         lease_id,
