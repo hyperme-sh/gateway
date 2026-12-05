@@ -22,6 +22,8 @@ TEST_RENTER_KEY = "pk_test.renter-key"
 TEST_RENTER_FINGERPRINTS = [renter_key_fingerprint(TEST_RENTER_KEY)]
 TEST_IR_KEY = "pk_test.ir-key"
 TEST_IR_FINGERPRINTS = [renter_key_fingerprint(TEST_IR_KEY)]
+CANARY_REVISION = "0123456789abcdef0123456789abcdef01234567"
+REVISION_HEADER = "X-Hypermesh-Gateway-Revision"
 
 
 def _renter(tenant_headers: dict[str, str]) -> dict[str, str]:
@@ -517,6 +519,114 @@ async def test_revoked_ticket_cannot_keep_session(
     assert refused.json()["detail"] == INSTANCE_NOT_READY
     assert "path b" not in refused.text.lower()
     assert control_plane.get_lease_calls == 0
+
+
+@pytest.fixture
+def canary_image_revision(monkeypatch):
+    monkeypatch.setenv("HYPERMESH_GATEWAY_SOURCE_SHA", CANARY_REVISION)
+
+
+@pytest.mark.usefixtures("canary_image_revision")
+@pytest.mark.parametrize("path", (
+    "/v1/chat/completions",
+    "/api/v1/hypermesh-gateway/v1/chat/completions",
+))
+async def test_renter_canary_attributes_chat_reconnect_and_lease_refusal(
+    path, http_client, tenant_headers, control_plane, app, tenant_id, monkeypatch,
+):
+    import httpx
+
+    from hypermesh_gateway_service import wg, wireguard_host
+    from hypermesh_gateway_service.routes import refresh_assignments
+
+    lease_id = uuid.uuid4()
+    tunnel = _allocated_tunnel(lease_id)
+    ticket = _signed_ticket(lease_id)
+    control_plane.tunnels.append(tunnel)
+    control_plane.ticket_pull = _ticket_pull([ticket])
+    await refresh_assignments(control_plane, app.state.ticket_cache, tenant_id)
+
+    now = 1000
+    handshake = 0
+
+    def peer_stats(peer_key):
+        assert peer_key == tunnel.peer_public_key
+        return handshake, 128, 256
+
+    monkeypatch.setattr(wg, "should_apply", lambda: True)
+    monkeypatch.setattr(wireguard_host, "enabled", lambda: True)
+    monkeypatch.setattr(wireguard_host, "peer_stats", peer_stats)
+    app.state.peer_up = lambda peer_key: wg.peer_is_up(peer_key, now=now)
+
+    host_requests = []
+
+    def host(request):
+        host_requests.append(request.url)
+        return httpx.Response(
+            200, text="data: [DONE]\n\n",
+            headers={"Content-Type": "text/event-stream", REVISION_HEADER: "a" * 40},
+        )
+
+    async def chat():
+        response = await http_client.post(
+            path, headers={**_renter(tenant_headers), REVISION_HEADER: "b" * 40},
+            json={
+                "lease_id": str(lease_id), "stream": True,
+                "messages": [{"role": "user", "content": "canary"}],
+            },
+        )
+        assert response.headers.get_list(REVISION_HEADER) == [CANARY_REVISION]
+        return response
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(host)) as runtime:
+        app.state.runtime_client = runtime
+        waiting = await chat()
+        assert waiting.status_code == 409
+        assert waiting.headers["X-Hypermesh-Not-Ready"] == "peer_down"
+
+        handshake = now
+        established = await chat()
+        assert established.status_code == 200
+        assert established.text == "data: [DONE]\n\n"
+
+        now += wg.PEER_HANDSHAKE_STALE_S
+        disconnected = await chat()
+        assert disconnected.status_code == 409
+        assert disconnected.headers["X-Hypermesh-Not-Ready"] == "peer_down"
+        assert "Retry-After" in disconnected.headers
+
+        handshake = now
+        reconnected = await chat()
+        assert reconnected.status_code == 200
+        assert reconnected.text == established.text
+
+        # Keep an active ticket in the pull to prove the revocation wins even
+        # while the same peer and a previously valid signed ticket are present.
+        control_plane.ticket_pull = _ticket_pull([ticket], revoked=[lease_id])
+        await refresh_assignments(control_plane, app.state.ticket_cache, tenant_id)
+        refused = await chat()
+        assert refused.status_code == 409
+        assert refused.headers["X-Hypermesh-Not-Ready"] == "not_honored"
+        assert "Retry-After" not in refused.headers
+
+    host_url = httpx.URL("http://10.77.0.2:8080/v1/chat/completions")
+    assert host_requests == [host_url, host_url]
+    assert [metric["handshake_count"] for metric in control_plane.metrics] == [1, 1]
+    assert all(metric["tunnel_id"] == tunnel.tunnel_id for metric in control_plane.metrics)
+
+
+@pytest.mark.parametrize("revision", ("", "invalid", "0" * 40))
+async def test_gateway_omits_revision_without_a_valid_image_build(revision, monkeypatch):
+    import httpx
+
+    from hypermesh_gateway_service.app import create_app
+
+    monkeypatch.setenv("HYPERMESH_GATEWAY_SOURCE_SHA", revision)
+    transport = httpx.ASGITransport(app=create_app())
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        response = await client.get("/api/v1/health/", headers={REVISION_HEADER: CANARY_REVISION})
+    assert response.status_code == 200
+    assert REVISION_HEADER not in response.headers
 
 
 @pytest.mark.asyncio
