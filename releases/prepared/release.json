@@ -3,13 +3,13 @@
   "line": "0.2",
   "components": {
     "hypermesh-gateway": {
-      "version": "0.2.1",
+      "version": "0.2.2",
       "contract": "contract.json",
-      "contract_sha256": "20c0d07e71c2bf410757a6711173a68cb87496c64a49e16e229a96d4d7e3c887",
+      "contract_sha256": "d60d707d3faeefb2e86d5bbda0d3c15bb86f538d8198bab8249383b79b5ca053",
       "artifact": {
         "kind": "package",
-        "uri": "urn:sha256:ca7ea901d85ec7bffeac20e8963ca0ccb197918cc09d90f81a16afc58bb98659",
-        "sha256": "ca7ea901d85ec7bffeac20e8963ca0ccb197918cc09d90f81a16afc58bb98659"
+        "uri": "urn:sha256:18951da04062b8d43dc3351fff99e2069b3b509e6f7cc6a7c81c056ae9c76cc1",
+        "sha256": "18951da04062b8d43dc3351fff99e2069b3b509e6f7cc6a7c81c056ae9c76cc1"
       }
     }
   }
