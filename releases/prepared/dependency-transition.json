@@ -40,9 +40,9 @@
   "consumer_adaptations": {
     "hypermesh_gateway_service/app.py": {
       "before_sha256": "34ff191285b498687225b5c7aa597e747530b15d7109879a36de7a77d1e269ec",
-      "after_sha256": "116c73ce6b4881f5bb0d25e63a3d4577f3baf304a18b1e795df12c727c042c8e",
-      "reason": "Retire durable state from the v0 data plane. Bound shared Plane run-control calls before contacting the owner.",
-      "regression_test": "tests/test_stateless_gateway.py; tests/test_router_verbs.py"
+      "after_sha256": "71e9bc139445010e8452a7e1179a18032af6b85f7fcafac0339df495925c7215",
+      "reason": "Retire durable state from the v0 data plane. Bound shared Plane run-control calls before contacting the owner. Identify the serving Gateway build on handled responses for the renter canary.",
+      "regression_test": "tests/test_stateless_gateway.py; tests/test_router_verbs.py; tests/test_hypermesh_gateway.py::test_renter_canary_attributes_chat_reconnect_and_lease_refusal"
     },
     "hypermesh_gateway_service/posture.py": {
       "before_sha256": "d4adb4ee599c64af597e2eec69ddb62a496f36dd619c02a686253475eab727ec",

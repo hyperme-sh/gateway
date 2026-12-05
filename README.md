@@ -81,6 +81,22 @@ This service is reached directly. `edge-routes.json` records that exposure.
 
 The same handlers are also mounted at `/api/v1/hypermesh-gateway/v1/models`, `/api/v1/hypermesh-gateway/v1/chat/completions`, `/api/v1/hypermesh-gateway/v1/ir/chat/completions`, and `/api/v1/hypermesh-gateway/v1/ir/receipts`.
 
+### Renter canary response contract
+
+When the runtime image has a build revision, Gateway sets
+`X-Hypermesh-Gateway-Revision` on each handled HTTP response, including
+streaming chat and its refusals. The header is the 40-character source commit
+from the Gateway image. It lets the renter cohort attribute each response
+during a rolling update. A missing header leaves the response unattributed.
+
+For the same enrolled synthetic peer and lease, chat returns 200 once the
+WireGuard handshake is fresh. A stale or missing handshake returns 409 with
+`X-Hypermesh-Not-Ready: peer_down` while the lease still allows chat. Chat can
+resume after the handshake recovers. A revoked lease returns 409 with
+`X-Hypermesh-Not-Ready: not_honored`, even with a fresh handshake. The canary
+can record revision, status, refusal reason and numeric transport and session
+counters without retaining chat content or credentials.
+
 Send **one** credential header, `Authorization` or `X-Api-Key`. A request that includes both is rejected before any lookup, including when one of them is empty or malformed. Operator routes take `Authorization: Bearer $HYPERMESH_GATEWAY_SERVICE_SECRET` and require `X-Tenant-ID`.
 
 ## Practical use
