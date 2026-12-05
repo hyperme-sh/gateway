@@ -31,7 +31,7 @@ jobs:
           export PREPARATION_EVIDENCE_DIR="$output/evidence"
           echo "PREPARED_OUTPUT=$output" >> "$GITHUB_ENV"
           bash scripts/check-package.sh --fixtures
-      - name: Build runtime and reject retained distribution layers
+      - name: Verify the non-root runtime and its image layers
         shell: bash
         run: |
           set -euo pipefail
@@ -42,3 +42,5 @@ jobs:
             --output "$scratch/context" --source-sha "$GITHUB_SHA"
           docker build --build-arg "SOURCE_SHA=$GITHUB_SHA" -t "$image" "$scratch/context"
           python3 scripts/check_runtime_layers.py --image "$image"
+          docker run --rm --network none --cap-drop ALL --read-only \
+            --entrypoint /bin/sh "$image" -ec 'test "$(id -u)" -eq 10001 && test "$(id -g)" -eq 10001'
