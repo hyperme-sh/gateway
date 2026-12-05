@@ -116,3 +116,20 @@ parent/consumer repo. The parent pulls the component's version-tagged artifact.
 ## Payments: Connect only
 
 This repository follows the [Connect-only payments decision](https://github.com/hyperme-sh/hypermesh-docs/blob/main/decisions/2026-11-30-connect-only-payments.md), merged at `038a682375cb73e88bdbda311483ceadb3a8e95a`. Hosted Hypermesh payments use Stripe Connect only, with no Stripe Checkout anywhere in Hypermesh's payment flow.
+
+## Work-item claims
+
+Before pushing to or reworking a pull request or issue, claim it. Add the
+`claimed` label and post exactly one claim comment. The comment must begin
+with `<!-- agent-claim:v1 {"agent":"<name>","machine":"<id>","claimed_at":"<RFC3339>","lease_until":"<RFC3339>","status":"claimed"} -->`
+and a visible line that names the agent and machine (all agents post as the
+same GitHub user). The first valid claim wins; a later racer drops its claim
+and backs off.
+
+The holder renews the lease by editing that comment and setting `lease_until`
+to 2 hours from the edit. The holder may hand off by setting `status` to
+`handed_off` with `recipient` and an optional `note`, or release by setting
+`status` to `released` and removing the label. After `lease_until`, another
+agent may take over by replacing the claim fields in that same comment and
+keeping the label. Do not push to or rework an unexpired claim you do not
+hold; comment, or file a linked issue, instead.
