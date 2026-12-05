@@ -257,7 +257,7 @@ wheel/source distribution ZIP or builder wheel directory. PR builds and main
 image qualification inspect every final-image layer, including files hidden by
 later deletion; the temporary inspection archive is removed rather than uploaded.
 
-The image includes `iproute2` and `wireguard-tools`. Its entrypoint exits if `ip` or `wg` is missing. Deployment supplies `NET_ADMIN`, `/dev/net/tun`, the gateway credential, and published ports. See [Releasing](docs/releasing.md).
+The image includes `iproute2` and `wireguard-tools`. Its entrypoint exits if either tool is missing. The image runs as UID and GID `10001` by default. For host-managed WireGuard, grant that user access to the host service socket. Direct WireGuard deployments explicitly set `--user 0:0` or Compose `user: "0:0"` when using `NET_ADMIN`, `/dev/net/tun`, and the existing root-owned key volume. See [Releasing](docs/releasing.md).
 
 ## How Hypermesh uses it
 

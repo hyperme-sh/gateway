@@ -14,7 +14,9 @@ RUN uv venv --python /usr/local/bin/python /app/.venv \
     && uv pip check --python /app/.venv/bin/python
 
 FROM python:3.15-alpine
-RUN apk add --no-cache ca-certificates iproute2 wireguard-tools nftables
+RUN apk add --no-cache ca-certificates iproute2 wireguard-tools nftables \
+    && addgroup -S -g 10001 gateway \
+    && adduser -S -D -H -u 10001 -G gateway gateway
 WORKDIR /app
 COPY --from=builder /app/.venv /app/.venv
 COPY docker-entrypoint.sh /docker-entrypoint.sh
@@ -24,7 +26,7 @@ LABEL org.opencontainers.image.source="https://github.com/hyperme-sh/hypermesh-g
       org.opencontainers.image.revision="${SOURCE_SHA}"
 ENV PATH="/app/.venv/bin:${PATH}" PYTHONPATH="" PYTHONDONTWRITEBYTECODE=1 \
     GIT_SHA=${SOURCE_SHA} HYPERMESH_GATEWAY_SOURCE_SHA=${SOURCE_SHA} BUILT_AT=${BUILT_AT}
-# WireGuard uses the existing deployment's NET_ADMIN and tun contract.
-# This image neither grants capabilities nor publishes host ports.
+# Direct WireGuard deployments explicitly select root and supply NET_ADMIN.
+USER 10001:10001
 ENTRYPOINT ["/bin/sh", "/docker-entrypoint.sh"]
 CMD ["/app/.venv/bin/python", "-I", "-m", "hypermesh_gateway_service.main"]
