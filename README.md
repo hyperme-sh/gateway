@@ -1,6 +1,6 @@
 # Hypermesh gateway
 
-`hypermesh-gateway-service` 0.2.1 is the Hypermesh data-plane gateway. It caches signed lease tickets from the control plane, keeps a WireGuard peer to each assigned host, and proxies renter chat to the host that ticket names. The Python package entry point is `python -m hypermesh_gateway_service.main`. The application factory is `hypermesh_gateway_service.app.create_app`.
+`hypermesh-gateway-service` 0.2.2 is the Hypermesh data-plane gateway. It caches signed lease tickets from the control plane, keeps a WireGuard peer to each assigned host, and proxies renter chat to the host that ticket names. The Python package entry point is `python -m hypermesh_gateway_service.main`. The application factory is `hypermesh_gateway_service.app.create_app`.
 
 ## Why
 
