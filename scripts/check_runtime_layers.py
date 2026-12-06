@@ -2,6 +2,7 @@
 import argparse
 import json
 from pathlib import Path, PurePosixPath
+import re
 import subprocess
 import tarfile
 import tempfile
@@ -38,9 +39,19 @@ def check_archive(path):
 
 
 def check_image(image):
+    reference = re.fullmatch(r'[A-Za-z0-9\[][A-Za-z0-9.:/@_+\[\]-]*', image)
+    if reference is None:
+        raise ValueError('An image reference is required')
+    inspected = subprocess.run(
+        ['docker', 'image', 'inspect', '--format', '{{.Id}}', '--', reference[0]],
+        check=True, capture_output=True, text=True, timeout=30,
+    )
+    image_id = re.fullmatch(r'sha256:[0-9a-f]{64}', inspected.stdout.strip())
+    if image_id is None:
+        raise ValueError('Docker did not return one exact image ID')
     with tempfile.TemporaryDirectory(prefix='gateway-layer-check-') as directory:
         path = Path(directory) / 'image.tar'
-        subprocess.run(['docker', 'image', 'save', '--output', str(path), image],
+        subprocess.run(['docker', 'image', 'save', '--output', str(path), '--', image_id[0]],
                        check=True, capture_output=True, timeout=180)
         check_archive(path)
 
