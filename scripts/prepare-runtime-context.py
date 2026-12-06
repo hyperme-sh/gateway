@@ -13,6 +13,7 @@ import tomllib
 import zipfile
 
 from verify_dependency_fixtures import verify
+from verify_wheel import verify_wheel
 from check_open_boundary import runtime_violations
 
 
@@ -42,9 +43,14 @@ def main():
         raise SystemExit('Provider dependency in production runtime graph')
     dependencies = verify(root)
     wheel, = args.artifacts.glob('*.whl')
-    subprocess.run(['python3', str(root/'scripts/verify_wheel.py'), str(args.artifacts)], check=True)
+    args.output.mkdir(mode=0o700, parents=True, exist_ok=False)
+    wheels = args.output/'wheels'
+    wheels.mkdir()
+    staged_wheel = wheels/wheel.name
+    shutil.copyfile(wheel, staged_wheel)
     project = tomllib.loads((root/'pyproject.toml').read_text())['project']
-    with zipfile.ZipFile(wheel) as archive:
+    with zipfile.ZipFile(staged_wheel) as archive:
+        verify_wheel(archive, root)
         [metadata] = [name for name in archive.namelist() if name.endswith('.dist-info/METADATA')]
         info = email.parser.BytesParser().parsebytes(archive.read(metadata))
     normalize = lambda value: re.sub(r'\s+', '', value)
@@ -54,11 +60,8 @@ def main():
             or sorted(map(normalize, info.get_all('Requires-Dist', [])))
                 != sorted(map(normalize, project['dependencies']))):
         raise SystemExit('Owner wheel metadata differs from the selected source')
-    args.output.mkdir(parents=True, exist_ok=False)
-    wheels = args.output/'wheels'
-    wheels.mkdir()
-    inputs = {}
-    for source in [wheel, *dependencies]:
+    inputs = {staged_wheel.name: hashlib.sha256(staged_wheel.read_bytes()).hexdigest()}
+    for source in dependencies:
         target = wheels/source.name
         if target.exists():
             raise SystemExit('Ambiguous runtime wheel name')
