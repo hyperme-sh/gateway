@@ -103,7 +103,7 @@ jobs:
           client-id: ${{ vars.GATEWAY_PROD_PUBLISHER_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           allow-no-subscriptions: true
-      - name: Mirror the qualified bytes and protect the ACR version
+      - name: Mirror the qualified bytes and verify the ACR version
         if: ${{ !inputs.verify_identity_only }}
         shell: bash
         run: |
@@ -132,14 +132,11 @@ jobs:
             exit 1
           fi
           test "$(digest_of "$target")" = "$EXPECTED_DIGEST"
-          az acr repository update --name "$registry" --image "$repository:$VERSION_TAG" --write-enabled false --delete-enabled false -o none
-          az acr repository update --name "$registry" --image "$repository@$EXPECTED_DIGEST" --delete-enabled false -o none
           az acr repository show --name "$registry" --image "$repository:$VERSION_TAG" |
-            jq -e --arg digest "$EXPECTED_DIGEST" '.digest == $digest and
-              .changeableAttributes.writeEnabled == false and .changeableAttributes.deleteEnabled == false' >/dev/null
+            jq -e --arg digest "$EXPECTED_DIGEST" '.digest == $digest' >/dev/null
           az acr repository show --name "$registry" --image "$repository@$EXPECTED_DIGEST" |
-            jq -e --arg digest "$EXPECTED_DIGEST" '.digest == $digest and .changeableAttributes.deleteEnabled == false' >/dev/null
-          printf 'Protected %s at %s\n' "$target" "$EXPECTED_DIGEST" >> "$GITHUB_STEP_SUMMARY"
+            jq -e --arg digest "$EXPECTED_DIGEST" '.digest == $digest' >/dev/null
+          printf 'Verified %s at %s\n' "$target" "$EXPECTED_DIGEST" >> "$GITHUB_STEP_SUMMARY"
       - name: Remove job-local registry credentials
         if: always()
         shell: bash
