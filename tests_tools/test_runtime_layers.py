@@ -4,6 +4,7 @@ import io
 import json
 from pathlib import Path
 import tarfile
+from unittest.mock import patch
 
 import pytest
 
@@ -21,6 +22,24 @@ def tar(entries):
             item.size = len(data)
             archive.addfile(item, io.BytesIO(data))
     return output.getvalue()
+
+
+def test_docker_inspects_reference_and_saves_exact_image_id():
+    image_id = 'sha256:' + 'a' * 64
+    with patch.object(m, 'check_archive'), patch.object(m.subprocess, 'run') as run:
+        run.return_value.stdout = image_id + '\n'
+        m.check_image('registry.example:5000/team/runtime:qualified')
+
+    inspect, save = [call.args[0] for call in run.call_args_list]
+    assert inspect[-2:] == ['--', 'registry.example:5000/team/runtime:qualified']
+    assert save[-2:] == ['--', image_id]
+
+
+def test_rejects_option_shaped_image_before_docker():
+    with patch.object(m.subprocess, 'run') as run:
+        with pytest.raises(ValueError, match='image reference'):
+            m.check_image('-unexpected')
+        run.assert_not_called()
 
 
 def image(tmp_path, layers):
