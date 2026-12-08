@@ -9,7 +9,7 @@ COPY ckzg-source.json ./
 COPY fetch-locked-ckzg.py ckzg-build-requirements.txt ./
 RUN uv venv /ckzg/tools \
     && uv pip sync --no-build --require-hashes --python /ckzg/tools/bin/python ckzg-build-requirements.txt \
-    && python fetch-locked-ckzg.py ckzg-source.json \
+    && python fetch-locked-ckzg.py \
     && mkdir wheels \
     && chown 65532:65532 wheels
 USER 65532:65532
@@ -30,7 +30,7 @@ COPY wheels/ /packages/wheels/
 COPY --from=ckzg-wheel /ckzg/wheels/ckzg-*.whl /ckzg-wheel/
 RUN uv venv --python /usr/local/bin/python /app/.venv \
     && uv pip sync --python /app/.venv/bin/python --require-hashes --no-build /packages/requirements.txt \
-    && uv pip install --python /app/.venv/bin/python --no-index --no-build --no-deps /packages/wheels/*.whl /ckzg-wheel/*.whl \
+    && uv pip install --python /app/.venv/bin/python --no-build --no-index --no-deps /packages/wheels/*.whl /ckzg-wheel/*.whl \
     && uv pip check --python /app/.venv/bin/python
 
 FROM python:3.15-alpine
