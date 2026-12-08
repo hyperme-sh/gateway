@@ -67,7 +67,7 @@ def main():
             raise SystemExit('Ambiguous runtime wheel name')
         shutil.copyfile(source, target)
         inputs[source.name] = hashlib.sha256(source.read_bytes()).hexdigest()
-    options = []
+    options = ['--no-emit-package', 'ckzg']
     locked = tomllib.loads((root/'uv.lock').read_text())['package']
     for package in locked:
         if package['source'].get('git'):
@@ -80,6 +80,11 @@ def main():
         raise SystemExit('Private Git references must not enter the image context')
     for name in ('Dockerfile', 'docker-entrypoint.sh'):
         shutil.copyfile(root/name, args.output/name)
+    ckzg, = (package for package in locked if package['name'] == 'ckzg')
+    for name in ('fetch-locked-ckzg.py', 'ckzg-build-requirements.txt'):
+        shutil.copyfile(root/'scripts'/name, args.output/name)
+    (args.output/'ckzg-source.json').write_text(
+        json.dumps({'version': ckzg['version'], 'sdist': ckzg['sdist']}) + '\n')
     manifest = {'source_sha': args.source_sha, 'wheels': inputs,
                 'lock_sha256': hashlib.sha256((root/'uv.lock').read_bytes()).hexdigest(),
                 'requirements_sha256': hashlib.sha256(requirements.read_bytes()).hexdigest()}
