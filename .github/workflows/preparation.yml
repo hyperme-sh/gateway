@@ -28,7 +28,6 @@ jobs:
           set -euo pipefail
           output=$(mktemp -d "$RUNNER_TEMP/prepared-package.XXXXXX")
           export RELEASE_ARTIFACT_DIR="$output/dist"
-          export PREPARATION_EVIDENCE_DIR="$output/evidence"
           echo "PREPARED_OUTPUT=$output" >> "$GITHUB_ENV"
           bash scripts/check-package.sh --fixtures
       - name: Verify the non-root runtime and its image layers

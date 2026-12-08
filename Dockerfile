@@ -1,16 +1,36 @@
 # syntax=docker/dockerfile:1
 # Build only the context produced by scripts/prepare-runtime-context.py.
-FROM python:3.15-alpine AS builder
-# Build locked native dependencies when a wheel for this Python minor is unavailable.
+FROM python:3.15-alpine AS ckzg-wheel
 RUN apk add --no-cache gcc make musl-dev
+COPY --from=ghcr.io/astral-sh/uv:0.11.26 /uv /usr/local/bin/uv
+WORKDIR /ckzg
+ENV UV_PYTHON_DOWNLOADS=never UV_NO_CACHE=1
+COPY ckzg-source.json ./
+COPY fetch-locked-ckzg.py ckzg-build-requirements.txt ./
+RUN uv venv /ckzg/tools \
+    && uv pip sync --no-build --require-hashes --python /ckzg/tools/bin/python ckzg-build-requirements.txt \
+    && python fetch-locked-ckzg.py \
+    && mkdir wheels \
+    && chown 65532:65532 wheels
+USER 65532:65532
+RUN --network=none set -eu; \
+    set -- /ckzg/ckzg-*.tar.gz; \
+    source_name=${1##*/}; \
+    uv build --wheel --offline --no-build-isolation --python /ckzg/tools/bin/python --out-dir /ckzg/wheels "$1"; \
+    set -- /ckzg/wheels/*.whl; \
+    test "$#" -eq 1; test -f "$1"; test ! -L "$1"; \
+    case "${1##*/}" in "${source_name%.tar.gz}"-*.whl) ;; *) exit 1 ;; esac
+
+FROM python:3.15-alpine AS builder
 COPY --from=ghcr.io/astral-sh/uv:0.11.26 /uv /usr/local/bin/uv
 WORKDIR /app
 ENV UV_HTTP_TIMEOUT=120
 COPY requirements.txt /packages/requirements.txt
 COPY wheels/ /packages/wheels/
+COPY --from=ckzg-wheel /ckzg/wheels/ckzg-*.whl /ckzg-wheel/
 RUN uv venv --python /usr/local/bin/python /app/.venv \
-    && uv pip sync --python /app/.venv/bin/python --require-hashes /packages/requirements.txt \
-    && uv pip install --python /app/.venv/bin/python --no-index --no-deps /packages/wheels/*.whl \
+    && uv pip sync --python /app/.venv/bin/python --require-hashes --no-build /packages/requirements.txt \
+    && uv pip install --python /app/.venv/bin/python --no-build --no-index --no-deps /packages/wheels/*.whl /ckzg-wheel/*.whl \
     && uv pip check --python /app/.venv/bin/python
 
 FROM python:3.15-alpine
