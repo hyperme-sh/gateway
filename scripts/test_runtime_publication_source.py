@@ -70,7 +70,7 @@ class RuntimePublicationSourceTest(unittest.TestCase):
         self.run['head_sha'] = source
         for job in self.jobs['jobs']:
             job['head_sha'] = source
-        self.changes = b'docs/releasing.md\0releases/candidate/release.json\0'
+        self.changes = b'docs/releasing.md\0'
         self.assertEqual(self.verify(), (source, self.digest))
         self.read_git.assert_any_call('merge-base', '--is-ancestor', source, self.revision)
         self.changes = b'pyproject.toml\0'

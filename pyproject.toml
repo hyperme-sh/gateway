@@ -34,7 +34,7 @@ dev = [
 packages = ["src/hypermesh_gateway_service"]
 
 [tool.hatch.build.targets.sdist]
-include = ["/LICENSE", "/deployment", "/docs", "/Dockerfile", "/docker-entrypoint.sh", "/releases/prepared", "/releases/qualification", "/tests_artifacts", "/tests_tools", "/src", "/tests", "/scripts", "/edge-routes.json", "/pyproject.toml", "/uv.lock", "/README.md"]
+include = ["/LICENSE", "/deployment", "/docs", "/Dockerfile", "/docker-entrypoint.sh", "/tests_artifacts", "/tests_tools", "/src", "/tests", "/scripts", "/edge-routes.json", "/pyproject.toml", "/uv.lock", "/README.md"]
 
 [tool.hatch.metadata]
 allow-direct-references = true

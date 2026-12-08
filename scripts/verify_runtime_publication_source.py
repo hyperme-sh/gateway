@@ -11,9 +11,6 @@ RELEASE_METADATA = {
     '.github/workflows/release-admission.yml',
     '.github/workflows/release-publish.yml',
     'docs/releasing.md',
-    'releases/candidate/contract.json',
-    'releases/candidate/oci-source.json',
-    'releases/candidate/release.json',
 }
 SHA = re.compile(r'[0-9a-f]{40}')
 VERSION_TAG = re.compile(r'v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)')
