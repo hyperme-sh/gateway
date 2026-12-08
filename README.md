@@ -109,21 +109,10 @@ cd gateway
 uv sync --frozen
 ```
 
-`releases/qualification` records a verified prior immutable test snapshot and its
-original Actions provenance. It is qualification evidence, not an accepted stable
-release, and must not configure the stable release baseline variable.
-`releases/prepared` identifies the exact prepared wheel by digest. Package tests
-verify that binding and compare the rebuilt source archive's contract. Contracts
-include runtime resources, Python constraints, dependencies, extras and entry
-points. An explicit qualification-only transition lists the old and new
-pins and binds them to the complete fixture graph. Python
-constraints, registry requirements, extras and entry points must remain unchanged.
-Runtime byte changes are accepted only when that transition names the file, the
-before and after digests, the reason, and a regression test. A new packaged
-file needs the same record with its digest. Unrecorded runtime changes fail.
-Source, installed-wheel and rebuilt-archive consumers qualify this exact graph;
-this does not waive stable admission or authorize arbitrary dependency changes.
-Existing owner test boundaries and live/provider qualification requirements apply.
+The records in `releases/qualification` and `releases/prepared` describe
+historical artifacts. Package CI exercises the source, installed wheel and wheel
+rebuilt from the source archive. The main workflow verifies the whole runtime
+image archive before publishing it to the TEST channel.
 
 ### Process only
 

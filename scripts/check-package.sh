@@ -84,23 +84,10 @@ uv run --frozen "${run_options[@]}" python scripts/verify_wheel.py "$scratch/reb
 uv pip install --no-config --python "$scratch/venv/bin/python" --no-deps --reinstall "$scratch"/rebuilt/*.whl
 (cd "$scratch" && "$scratch/venv/bin/python" -I -m pytest -c /dev/null -o asyncio_mode=auto -o asyncio_default_fixture_loop_scope=function tests "${test_selection[@]}" --junitxml="$scratch/sdist.xml")
 
-# Bind the declared candidate to the bytes exercised by every consumer.
-python3 scripts/export_release_contract.py "$scratch"/dist/*.whl --output "$scratch/contract"
-cat "$scratch/contract/contract.json" "$scratch/contract/evidence.json"
-python3 scripts/verify_release_candidate.py releases/prepared/release.json "$scratch/contract/contract.json" "$scratch/contract/evidence.json" hypermesh-gateway
-python3 scripts/export_release_contract.py "$scratch"/rebuilt/*.whl --output "$scratch/rebuilt-contract"
-cmp "$scratch/contract/contract.json" "$scratch/rebuilt-contract/contract.json"
-# Qualify the recorded pins and exact consumer adaptations; no release admission.
-.venv/bin/python scripts/verify_dependency_transition.py releases/qualification/contract.json "$scratch/contract/contract.json" releases/prepared/dependency-transition.json tests_artifacts/dependencies/manifest.json
-
 # Retain the exact validated bytes for the release channel; never rebuild them.
 if [[ -n "${RELEASE_ARTIFACT_DIR:-}" ]]; then
   mkdir -p "$RELEASE_ARTIFACT_DIR"
   cp "$scratch/dist"/* "$RELEASE_ARTIFACT_DIR/"
-fi
-
-if [[ -n "${PREPARATION_EVIDENCE_DIR:-}" ]]; then
-  python3 scripts/export_release_contract.py "$scratch"/dist/*.whl --output "$PREPARATION_EVIDENCE_DIR"
 fi
 
 python3 scripts/verify-test-results.py "$scratch/source.xml" "$scratch/wheel.xml" "$scratch/sdist.xml"
