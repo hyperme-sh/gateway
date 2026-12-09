@@ -82,7 +82,7 @@ server=''
 status=0
 docker run --rm "${ci_labels[@]}" --network none --cap-drop ALL --read-only --env PATH=/app/.venv/bin \
   "$image" >"$scratch/missing.out" 2>&1 || status=$?
-test "$status" = 78
+[[ "$status" = 78 ]]
 grep -F 'Missing WireGuard runtime tool:' "$scratch/missing.out" >/dev/null
 if [[ -n "${RUNTIME_IMAGE_OUTPUT_DIR:-}" ]]; then
   mkdir -p "$RUNTIME_IMAGE_OUTPUT_DIR"
