@@ -75,7 +75,8 @@ async def test_proxy_chat_builds_streaming_timeout(monkeypatch):
     seen: dict[str, object] = {}
 
     class _Client:
-        def __init__(self, timeout=None):
+        def __init__(self, *, timeout, trust_env):
+            assert not trust_env
             seen["timeout"] = timeout
 
         def build_request(self, *args, **kwargs):
