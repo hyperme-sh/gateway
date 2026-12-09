@@ -80,7 +80,7 @@ async def completions_route_reachable(
     owned: httpx.AsyncClient | None = None
     client = runtime_client
     if client is None:
-        owned = httpx.AsyncClient(timeout=_REACH_TIMEOUT)
+        owned = httpx.AsyncClient(timeout=_REACH_TIMEOUT, trust_env=False)
         client = owned
     try:
         try:

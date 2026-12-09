@@ -141,7 +141,7 @@ async def proxy_chat(
     owned: httpx.AsyncClient | None = None
     client = runtime_client
     if client is None:
-        owned = httpx.AsyncClient(timeout=chat_timeout())
+        owned = httpx.AsyncClient(timeout=chat_timeout(), trust_env=False)
         client = owned
     try:
         try:

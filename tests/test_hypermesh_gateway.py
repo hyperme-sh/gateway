@@ -10,6 +10,7 @@ import pytest
 from fastapi import HTTPException
 
 from hypermesh_gateway_service.chat import INSTANCE_NOT_READY, proxy_chat
+from hypermesh_gateway_service.completions_signal import completions_route_reachable
 from hypermesh_gateway_service.control_plane import GatewayTunnel, HttpControlPlane, LeaseView
 from hypermesh_gateway_service.posture import require_chat_posture
 from hypermesh_gateway_service.tickets import CachedTicket, TicketCache, TicketPull
@@ -138,6 +139,30 @@ def _allocated_tunnel(lease_id: uuid.UUID) -> GatewayTunnel:
         allowed_ips="10.77.0.0/24",
         client_address="10.77.0.2/32",
     )
+
+
+@pytest.mark.asyncio
+async def test_default_wireguard_clients_ignore_environment_proxies(monkeypatch):
+    import httpx
+
+    client_class = httpx.AsyncClient
+    methods = []
+
+    def response(request: httpx.Request) -> httpx.Response:
+        assert request.url.host == "10.77.0.2"
+        methods.append(request.method)
+        return httpx.Response(200)
+
+    def direct_client(**options):
+        assert options["trust_env"] is False
+        return client_class(transport=httpx.MockTransport(response), **options)
+
+    monkeypatch.setattr(httpx, "AsyncClient", direct_client)
+    peer = "10.77.0.2/32"
+    proxied = await proxy_chat(lease_id=uuid.uuid4(), payload={}, client_address=peer)
+    await proxied.aclose()
+    assert await completions_route_reachable(peer)
+    assert methods == ["POST", "GET"]
 
 
 @pytest.mark.asyncio
