@@ -1,6 +1,9 @@
 import base64
+import hashlib
 import io
 import json
+import os
+import subprocess
 from pathlib import Path
 import re
 from textwrap import dedent
@@ -16,6 +19,17 @@ def test_dispatch_defaults_to_verification_and_passes_the_exact_mode():
     assert re.search(r"verify_identity_only:\n(?: {8}[^\n]+\n)* {8}default: true", caller)
     assert "uses: ./.github/workflows/publish-azure-runtime.yml" in caller
     assert "verify_identity_only: ${{ inputs.verify_identity_only }}" in caller
+
+
+@pytest.mark.parametrize(("workflow", "inputs"), (
+    ("release-publish.yml", ["version"]),
+    ("dispatch-azure-runtime.yml", ["verify_identity_only", "version"]),
+    ("publish-azure-runtime.yml", ["verify_identity_only", "version"]),
+))
+def test_version_is_the_only_artifact_input(workflow, inputs):
+    content = (WORKFLOWS / workflow).read_text()
+    boundary = content.split("    inputs:\n", 1)[1].split("permissions: {}", 1)[0]
+    assert re.findall(r"^      (\w+):$", boundary, re.M) == inputs
 
 
 def test_registry_publisher_uses_the_existing_release_runner_policy():
@@ -77,3 +91,41 @@ def test_claim_check_discloses_only_expected_claims(monkeypatch, tmp_path):
     del claims["job_workflow_ref"]
     with pytest.raises(SystemExit, match="differs from the dedicated Gateway publisher trust"):
         exec(compiled, {})
+
+
+@pytest.mark.parametrize("declared,allowed", (("tag", True), ("other", False), ("invalid", False)))
+def test_azure_uses_the_digest_from_checked_release_bytes(tmp_path, declared, allowed):
+    workflow = (WORKFLOWS / "publish-azure-runtime.yml").read_text()
+    setup = workflow.split("Verify the immutable release and isolate local credentials", 1)[1]
+    script = dedent(setup.split("        run: |\n", 1)[1].split("      - uses: azure/login", 1)[0])
+    digest = "b" * 64
+    revision = "a" * 40
+    record = {"schema_version": 1, "repository": "hyperme-sh/gateway", "revision": revision, "version": "0.2.1",
+              "artifact": {"kind": "container", "sha256": digest,
+                           "uri": "ghcr.io/hyperme-sh/hypermesh-gateway/runtime@sha256:" + digest}}
+    if declared == "other":
+        record["version"] = "0.2.0"
+    payload = tmp_path / "attachment"
+    payload.write_text(json.dumps(record))
+    checksum = hashlib.sha256(payload.read_bytes()).hexdigest() if declared != "invalid" else "0" * 64
+    metadata = {"tag_name": "v0.2.1", "immutable": True, "draft": False, "prerelease": False,
+                "assets": [{"name": "runtime-provenance.json", "digest": "sha256:" + checksum}]}
+    fake = tmp_path / "gh"
+    fake.write_text("""#!/bin/bash
+set -eu
+case "$1 $2" in
+  "api repos/hyperme-sh/gateway/releases/tags/v0.2.1") printf '%s' "$METADATA" ;;
+  "api repos/hyperme-sh/gateway/commits/v0.2.1") printf '%s' "$COMMIT" ;;
+  "release download") cp "$ATTACHMENT" "${!#}" ;;
+  *) exit 2 ;;
+esac
+""")
+    fake.chmod(0o700)
+    env_file = tmp_path / "env"
+    proc = subprocess.run(["bash", "-c", script], check=False, timeout=10, capture_output=True,
+                          env={**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}", "RUNNER_TEMP": str(tmp_path),
+                               "VERSION_TAG": "v0.2.1", "GITHUB_REPOSITORY": "hyperme-sh/gateway",
+                               "METADATA": json.dumps(metadata), "COMMIT": revision, "ATTACHMENT": str(payload),
+                               "GITHUB_ENV": str(env_file)})
+    assert (proc.returncode == 0) == allowed, proc.stderr
+    assert (f"RELEASE_DIGEST=sha256:{digest}" in env_file.read_text().splitlines()) == allowed

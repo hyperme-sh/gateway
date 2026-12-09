@@ -11,10 +11,6 @@ on:
         description: Authorized immutable Gateway release tag
         type: string
         required: true
-      expected_digest:
-        description: Exact authorized OCI manifest digest
-        type: string
-        required: true
 
 permissions: {}
 concurrency:
@@ -33,7 +29,6 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       VERSION_TAG: ${{ inputs.version }}
-      EXPECTED_DIGEST: ${{ inputs.expected_digest }}
     steps:
       - name: Verify the actual GitHub OIDC claims for this workflow
         shell: bash
@@ -79,7 +74,6 @@ jobs:
           set -euo pipefail
           umask 077
           [[ "$VERSION_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
-          [[ "$EXPECTED_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
           work=$(mktemp -d "$RUNNER_TEMP/gateway-azure-release.XXXXXXXX")
           printf 'PUBLISH_WORK=%s\nAZURE_CONFIG_DIR=%s/azure\nDOCKER_CONFIG=%s/docker\n' "$work" "$work" "$work" >> "$GITHUB_ENV"
           release=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$VERSION_TAG")
@@ -92,11 +86,15 @@ jobs:
           printf '%s  %s\n' "${attachment#sha256:}" "$work/provenance.json" | sha256sum --check
           revision=$(gh api "repos/$GITHUB_REPOSITORY/commits/$VERSION_TAG" --jq '.sha')
           [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
-          jq -e --arg repository "$GITHUB_REPOSITORY" --arg version "${VERSION_TAG#v}" --arg revision "$revision" --arg digest "$EXPECTED_DIGEST" '
+          digest=$(jq -er '.artifact.sha256' "$work/provenance.json")
+          [[ "$digest" =~ ^[a-f0-9]{64}$ ]]
+          expected="sha256:$digest"
+          jq -e --arg repository "$GITHUB_REPOSITORY" --arg version "${VERSION_TAG#v}" --arg revision "$revision" --arg digest "$expected" '
             .schema_version == 1 and .repository == $repository and .version == $version and .revision == $revision
             and .artifact.kind == "container" and .artifact.sha256 == ($digest | sub("^sha256:"; ""))
             and .artifact.uri == ("ghcr.io/hyperme-sh/hypermesh-gateway/runtime@" + $digest)
           ' "$work/provenance.json" >/dev/null
+          printf 'RELEASE_DIGEST=%s\n' "$expected" >> "$GITHUB_ENV"
       - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906
         if: ${{ !inputs.verify_identity_only }}
         with:
@@ -121,22 +119,22 @@ jobs:
           digest_of() {
             docker buildx imagetools inspect "$1" --format '{{json .Manifest}}' | jq -er .digest
           }
-          test "$(digest_of "$source:$VERSION_TAG")" = "$EXPECTED_DIGEST"
+          test "$(digest_of "$source:$VERSION_TAG")" = "$RELEASE_DIGEST"
           if docker manifest inspect "$target" >/dev/null 2>"$PUBLISH_WORK/lookup.err"; then
-            test "$(digest_of "$target")" = "$EXPECTED_DIGEST"
+            test "$(digest_of "$target")" = "$RELEASE_DIGEST"
           elif [[ "$(cat "$PUBLISH_WORK/lookup.err")" == "no such manifest: $target" ||
                     "$(cat "$PUBLISH_WORK/lookup.err")" == 'manifest unknown' ]]; then
-            docker buildx imagetools create --prefer-index=false --tag "$target" "$source@$EXPECTED_DIGEST"
+            docker buildx imagetools create --prefer-index=false --tag "$target" "$source@$RELEASE_DIGEST"
           else
             echo 'Cannot determine the destination tag state.' >&2
             exit 1
           fi
-          test "$(digest_of "$target")" = "$EXPECTED_DIGEST"
+          test "$(digest_of "$target")" = "$RELEASE_DIGEST"
           az acr repository show --name "$registry" --image "$repository:$VERSION_TAG" |
-            jq -e --arg digest "$EXPECTED_DIGEST" '.digest == $digest' >/dev/null
-          az acr repository show --name "$registry" --image "$repository@$EXPECTED_DIGEST" |
-            jq -e --arg digest "$EXPECTED_DIGEST" '.digest == $digest' >/dev/null
-          printf 'Verified %s at %s\n' "$target" "$EXPECTED_DIGEST" >> "$GITHUB_STEP_SUMMARY"
+            jq -e --arg digest "$RELEASE_DIGEST" '.digest == $digest' >/dev/null
+          az acr repository show --name "$registry" --image "$repository@$RELEASE_DIGEST" |
+            jq -e --arg digest "$RELEASE_DIGEST" '.digest == $digest' >/dev/null
+          printf 'Verified %s at %s\n' "$target" "$RELEASE_DIGEST" >> "$GITHUB_STEP_SUMMARY"
       - name: Remove job-local registry credentials
         if: always()
         shell: bash
