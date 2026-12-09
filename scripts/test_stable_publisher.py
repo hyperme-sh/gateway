@@ -80,7 +80,6 @@ class GatewayPublisher(unittest.TestCase):
                     "GH_TOKEN": "fixture",
                     "COPY_LOG": str(log),
                     "VERSION_TAG": "v0.2.1",
-                    "EXPECTED_DIGEST": "",
                     "QUALIFIED_IMAGE_DIGEST": DIGEST,
                     "SOURCE_REVISION": REVISION,
                     "SOURCE_MANIFEST": MANIFEST,
@@ -94,18 +93,15 @@ class GatewayPublisher(unittest.TestCase):
             return result, log.read_text().splitlines(), summary.read_text()
 
     def test_publishes_verified_snapshot_of_qualified_tag(self):
-        for expected in ("", DIGEST):
-            with self.subTest(expected=expected):
-                result, copies, summary = self.run_publisher(EXPECTED_DIGEST=expected)
-                self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual(copies, [f"fetch docker://{SOURCE}", f"publish docker://{TARGET}"])
-                self.assertEqual(summary, f"{TARGET} identifies {DIGEST} from {REVISION}\n")
+        result, copies, summary = self.run_publisher()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(copies, [f"fetch docker://{SOURCE}", f"publish docker://{TARGET}"])
+        self.assertEqual(summary, f"{TARGET} identifies {DIGEST} from {REVISION}\n")
 
     def test_rejects_invalid_qualification_before_fetch(self):
         for overrides in (
             {"QUALIFIED_IMAGE_DIGEST": ""},
             {"SOURCE_REVISION": "test"},
-            {"EXPECTED_DIGEST": OTHER},
         ):
             with self.subTest(**overrides):
                 result, copies, _ = self.run_publisher(**overrides)

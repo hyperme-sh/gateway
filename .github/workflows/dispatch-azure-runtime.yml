@@ -11,10 +11,6 @@ on:
         description: Authorized immutable Gateway release tag
         type: string
         required: true
-      expected_digest:
-        description: Exact authorized OCI manifest digest
-        type: string
-        required: true
 
 permissions: {}
 
@@ -29,4 +25,3 @@ jobs:
     with:
       verify_identity_only: ${{ inputs.verify_identity_only }}
       version: ${{ inputs.version }}
-      expected_digest: ${{ inputs.expected_digest }}
