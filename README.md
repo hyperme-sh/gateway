@@ -109,8 +109,7 @@ cd gateway
 uv sync --frozen
 ```
 
-The records in `releases/qualification` and `releases/prepared` describe
-historical artifacts. Package CI exercises the source, installed wheel and wheel
+[Historical release records](https://github.com/hyperme-sh/gateway/tree/e3119b075c828c865f0f2917e442c1f1079be517/releases) documents prior qualification and preparation. Package CI exercises the source, installed wheel and wheel
 rebuilt from the source archive. The main workflow verifies the whole runtime
 image archive before publishing it to the TEST channel.
 
