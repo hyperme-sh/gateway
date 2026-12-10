@@ -680,8 +680,7 @@ async def _tenant_from_api_key(
                         entries = list(await list_index())
                     _note_index(cache, entries)
                 except Exception:
-                    complete = False
-            logger.info("key index refresh skipped")
+                    logger.info("key index refresh skipped")
             try:
                 if refresh_watched and _cached_key_tenant(cache, fingerprint, ir=ir) is None:
                     await _refresh_watched_key_tenant(request, plane, cache)
