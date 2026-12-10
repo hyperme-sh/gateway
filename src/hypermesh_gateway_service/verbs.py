@@ -6,13 +6,14 @@ second identity. ``hm_gw_``, ``hm_dev_`` and ``hm_site_`` stay rejected.
 
 The router applies what it can on this process and says so. Recipient
 acknowledgement is a separate hop and is not delivered here. Run control
-is owned by Plane. Caller prompt state is process-local. Verbs that need a catalog, a policy gate, or a host command the
+is owned by Plane. Edge replicas also share caller prompt state through Plane. Verbs that need a catalog, a policy gate, or a host command the
 router does not have return ``not_wired`` and change nothing.
 """
 
 from __future__ import annotations
 
 import logging
+import os
 import re
 import time
 import uuid
@@ -213,6 +214,16 @@ class AuditOverride:
 class RouterVerbStore:
     """Process-local router policy. Not durable and not replicated."""
 
+    storage = "process_memory"
+    retention_seconds: int | None = None
+
+    def storage_contract(self) -> dict[str, Any]:
+        return {
+            "storage": self.storage,
+            "durable": self.retention_seconds is not None,
+            "retention_seconds_after_write": self.retention_seconds,
+        }
+
     def __init__(self, *, clock=None) -> None:
         self._clock = clock or time.monotonic
         self._callers: dict[tuple[uuid.UUID, str], CallerSession] = {}
@@ -257,7 +268,7 @@ class RouterVerbStore:
         if current is not None and current.owner != subject:
             raise VerbError(403, "rejected", "Only the owner can replace this cache entry.")
         if current is None and len(table) >= MAX_CACHE_ENTRIES:
-            raise VerbError(409, "rejected", "The process-local cache for this tenant is full.")
+            raise VerbError(409, "rejected", "The cache for this tenant is full.")
         table[key] = _CacheEntry(
             owner=subject,
             text=text,
@@ -297,6 +308,17 @@ class RouterVerbStore:
         stale = [key for key, entry in table.items() if entry.expires_at <= now]
         for key in stale:
             del table[key]
+
+
+async def load_session(request, tenant, subject, *kinds):
+    if not os.environ.get("GATEWAY_REPLICA_NAME"):
+        return
+    state = getattr(request.state, "shared_session", None)
+    if state is None:
+        state = request.app.state.shared_session_factory(request.app.state.control_plane, tenant, subject)
+        request.state.shared_session = state
+    for kind in kinds:
+        await state.load(kind)
 
 
 def verb_store(request: Request) -> RouterVerbStore:
@@ -924,7 +946,7 @@ def _apply(
     if spec.verb == "cache_get":
         parsed = _parse(_CacheKey, args)
         text = store.cache_get(tenant_id, subject, _cache_key(parsed.key))
-        return _accepted("Process-local cache hit.", key=parsed.key, text=text)
+        return _accepted("Tenant cache hit.", key=parsed.key, text=text)
     if spec.verb in {"share", "unshare"}:
         parsed = _parse(_CacheKey, args)
         store.share_cache(
@@ -1117,7 +1139,7 @@ def _session_view(
         },
         "cache_keys": store.visible_cache_keys(tenant_id, subject),
         "recipient_ack": "not_delivered",
-        "durable": False,
+        **store.storage_contract(),
     }
 
 
@@ -1158,7 +1180,6 @@ async def _open_verb(
     requested = _optional_lease_id(
         request, ChatCompletionRequest(lease_id=lease_id, model=model)
     )
-    from hypermesh_gateway_service.shared_sessions import load_session
     await load_session(request, tenant_id, grant.router_subject, *documents)
     store = verb_store(request)
     cache = _tickets(request)
@@ -1331,7 +1352,7 @@ async def post_verb(request: Request, body: VerbRequest) -> JSONResponse:
             wired=spec.wired and exc.status != "not_wired",
             detail=exc.detail,
             recipient_ack="not_applicable" if exc.status == "denied" else "not_delivered",
-            extra=exc.extra,
+            extra={**exc.extra, "caller_session": call.store.storage_contract()},
         )
     status = str(result.pop("status"))
     http_status = 200
@@ -1345,7 +1366,7 @@ async def post_verb(request: Request, body: VerbRequest) -> JSONResponse:
         wired=bool(result.pop("wired")),
         detail=str(result.pop("detail")),
         recipient_ack=str(result.pop("recipient_ack")),
-        extra=result,
+        extra={**result, "caller_session": call.store.storage_contract()},
     )
 
 
@@ -1388,7 +1409,6 @@ async def get_session(
     if selected is not None:
         _allow_run_control(request, selected)
         run = await read_run_state(request.app.state.control_plane, call.tenant_id, selected)
-    from hypermesh_gateway_service.shared_sessions import load_session
     await load_session(request, call.tenant_id, call.subject, "cache")
     return _session_view(
         call.store,

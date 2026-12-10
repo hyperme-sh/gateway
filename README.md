@@ -24,7 +24,7 @@ The router interprets the verb and applies its own policy. It does not command t
 
 Run control is per lease. `pause`, `drain`, and `cancel` make gateway replicas refuse new completions on both chat doors (`409` `run_paused`, `run_draining`, or `run_cancelled`). `resume` accepts them again. A completion already handed to the host is not revoked. `cancel` then `pause` or `drain` is rejected until `resume`. Plane PostgreSQL stores the lease run state. Replicas read it before forwarding new work. Pause and drain leave host execution alone.
 
-Caller session (model pin, routing, prompt text, attachments, frames) is per tenant and credential subject: the signed JWT issuer and `sub` (never email or display username), or the API key prefix, scoped by credential kind. JWTs without a nonempty `sub` cannot access router state. On Edge replicas, Plane PostgreSQL shares this state across replicas of the registered Gateway. Each caller document expires 24 hours after its last successful update. Reads do not renew it. Concurrent edits return 409 so clients can reread and retry. Standalone Gateways keep transient in-memory sessions.
+Caller session (model pin, routing, prompt text, attachments, frames) is per tenant and credential subject: the signed JWT issuer and `sub` (never email or display username), or the API key prefix, scoped by credential kind. JWTs without a nonempty `sub` cannot access router state. On Edge replicas, Plane PostgreSQL shares this state across replicas of the registered Gateway. Each caller document expires 24 hours after its last successful update. Reads do not renew it. Concurrent edits return 409 so clients can reread and retry. Standalone Gateways keep transient in-memory sessions. The session endpoint and each recognized verb's `caller_session` field report the storage mode and retention in seconds after the last write.
 
 | Family | Verb | Wired | What this process does |
 | --- | --- | --- | --- |
@@ -39,7 +39,7 @@ Caller session (model pin, routing, prompt text, attachments, frames) is per ten
 | Safety | `safety_context`, `op_class` | no | Not stored. Allow, hold, and deny are unchanged |
 | Audit | `audit_override_request` | yes | Logged for the tenant and **denied**. `403`, `decision: denied`. No gate is bypassed. The reason is not written to logs |
 | Attachments | `attach`, `detach`, `list_attachments` | yes | Inline text only. A `uri` or `url` is `400`. Nothing is fetched |
-| Share / cache | `cache_put`, `cache_get`, `share`, `unshare` | yes | Process-local tenant cache. Private to the writer until `share`, then readable by other subjects in the tenant. A rewrite is private again. Default TTL 3600s, max 86400s |
+| Share / cache | `cache_put`, `cache_get`, `share`, `unshare` | yes | Tenant cache shared across Edge replicas, or in memory on standalone Gateways. Private to the writer until `share`, then readable by other subjects in the tenant. A rewrite is private again. Default TTL 3600s, max 86400s |
 | Stack frames | `frame_push`, `frame_next`, `frame_pop`, `think` | yes | Router preamble on later completions. Pop keeps the result and drops that frame from the preamble. `think` survives pop. The caller's own messages are not deleted |
 | Skills | `skill_load`, `skill_unload`, `skill_list` | no | No skill catalog. `skill_list` returns `skills: []` and `wired: false` |
 
