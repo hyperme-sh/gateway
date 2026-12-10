@@ -31,7 +31,7 @@ async def test_chat_reaches_the_current_owner_once(monkeypatch):
 
     async def sink(req):
         calls.append(req)
-        assert str(req.url) == "https://spanogw000001.edge.test/v1/ir/chat/completions"
+        assert str(req.url) == "https://spanogw000001.edge.test:8443/v1/ir/chat/completions"
         assert req.headers["host"] == req.extensions["sni_hostname"] == "gateway.example.test"
         assert req.headers["X-Gateway-Peer-Replica"] == owner["replica"]
         assert req.headers["X-Hypermesh-Lease-Id"] == str(ticket.lease_id)

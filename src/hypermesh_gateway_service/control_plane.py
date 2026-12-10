@@ -176,6 +176,20 @@ class HttpControlPlane:
             response.raise_for_status()
             return response.json()
 
+    async def read_router_document(self, tenant_id, key):
+        url = f"{self._base}/api/v1/hypermesh/gateway/router-documents/{key}"
+        async with httpx.AsyncClient(timeout=5, trust_env=False) as client:
+            response = await client.get(url, headers=self._headers(tenant_id))
+            response.raise_for_status()
+            return response.json()
+
+    async def write_router_document(self, tenant_id, key, revision, document):
+        url = f"{self._base}/api/v1/hypermesh/gateway/router-documents/{key}"
+        async with httpx.AsyncClient(timeout=5, trust_env=False) as client:
+            response = await client.put(url, headers=self._headers(tenant_id),
+                                        json={"revision": revision, "document": document})
+            response.raise_for_status()
+
     async def list_tunnels(self, tenant_id: uuid.UUID) -> list[GatewayTunnel]:
         async with httpx.AsyncClient(timeout=15.0) as client:
             response = await client.get(

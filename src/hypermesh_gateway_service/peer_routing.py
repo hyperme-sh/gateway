@@ -77,7 +77,7 @@ async def relay_to_owner(request, plane, tenant, ticket, *, ir):
     headers["Host"] = hostname
     client = httpx.AsyncClient(timeout=chat_timeout(), follow_redirects=False, trust_env=False, verify=context)
     try:
-        outbound = client.build_request("POST", f"https://{address}{path}", headers=headers,
+        outbound = client.build_request("POST", f"https://{address}:8443{path}", headers=headers,
                                         content=payload, extensions={"sni_hostname": hostname})
         response = await client.send(outbound, stream=True)
     except httpx.HTTPError:

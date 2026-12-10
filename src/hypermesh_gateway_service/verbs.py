@@ -126,10 +126,10 @@ VERB_SPECS: tuple[VerbSpec, ...] = (
     VerbSpec("attach", "attachments", True, "Bind inline text into later completions for this caller. The router does not fetch a uri."),
     VerbSpec("detach", "attachments", True, "Remove one attached artifact from later completions."),
     VerbSpec("list_attachments", "attachments", True, "List artifacts attached for this caller."),
-    VerbSpec("share", "share_cache", True, "Mark one of this caller's cache entries readable by other subjects in the tenant. Process-local."),
+    VerbSpec("share", "share_cache", True, "Mark one of this caller's cache entries readable by other subjects in the tenant. "),
     VerbSpec("unshare", "share_cache", True, "Make a shared cache entry private to its owner again."),
-    VerbSpec("cache_put", "share_cache", True, "Store a process-local value for this tenant. A restart drops it. It is not shared until share."),
-    VerbSpec("cache_get", "share_cache", True, "Read a process-local cache value this caller owns or that was shared in the tenant."),
+    VerbSpec("cache_put", "share_cache", True, "Store a bounded value for this tenant. It is not shared until share."),
+    VerbSpec("cache_get", "share_cache", True, "Read a cache value this caller owns or that was shared in the tenant."),
     VerbSpec("frame_push", "stack_frames", True, "Push a named frame onto the router preamble sent with later completions. The caller transcript is not rewritten."),
     VerbSpec("frame_next", "stack_frames", True, "Keep the current frame result, drop that frame from the preamble, and push the next frame."),
     VerbSpec("frame_pop", "stack_frames", True, "Drop the current frame from the preamble and keep its result. The caller transcript is left as sent."),
@@ -300,6 +300,9 @@ class RouterVerbStore:
 
 
 def verb_store(request: Request) -> RouterVerbStore:
+    shared = getattr(request.state, "shared_session", None)
+    if shared is not None:
+        return shared
     store = getattr(request.app.state, "verb_store", None)
     if store is None:
         store = RouterVerbStore()
@@ -915,7 +918,7 @@ def _apply(
             parsed.ttl_s,
         )
         return _accepted(
-            "Stored a process-local value. A rewrite is private until share. A restart drops it.",
+            "Stored a cache value. A rewrite is private until shared.",
             key=parsed.key,
         )
     if spec.verb == "cache_get":
@@ -932,7 +935,7 @@ def _apply(
         )
         if spec.verb == "share":
             return _accepted(
-                "Other subjects in this tenant can read this process-local entry.",
+                "Other subjects in this tenant can read this entry.",
                 key=parsed.key,
                 shared=True,
             )
@@ -1141,6 +1144,7 @@ async def _open_verb(
     lease_id: uuid.UUID | None,
     model: str | None,
     follow_chat_route: bool = False,
+    documents: tuple[str, ...] = ("caller",),
 ) -> _Call:
     from hypermesh_gateway_service.routes import (
         _authorize_caller,
@@ -1154,6 +1158,8 @@ async def _open_verb(
     requested = _optional_lease_id(
         request, ChatCompletionRequest(lease_id=lease_id, model=model)
     )
+    from hypermesh_gateway_service.shared_sessions import load_session
+    await load_session(request, tenant_id, grant.router_subject, *documents)
     store = verb_store(request)
     cache = _tickets(request)
     try:
@@ -1287,8 +1293,9 @@ async def post_verb(request: Request, body: VerbRequest) -> JSONResponse:
             detail="Unknown router verb. GET /v1/router/verbs lists the set.",
             recipient_ack="not_applicable",
         )
+    kind = {"share_cache": "cache", "audit": "audit"}.get(spec.family, "caller")
     call = await _open_verb(
-        request, lease_id=body.lease_id, model=body.model,
+        request, documents=(kind,), lease_id=body.lease_id, model=body.model,
         follow_chat_route=spec.verb in RUN_ACTIONS,
     )
     command_id = str(uuid.uuid4())
@@ -1307,7 +1314,13 @@ async def post_verb(request: Request, body: VerbRequest) -> JSONResponse:
                 args=body.args,
                 command_id=command_id,
             )
+            shared = getattr(request.state, "shared_session", None)
+            if shared is not None and spec.wired and spec.verb not in {"list_attachments", "cache_get"}:
+                await shared.save(kind)
     except VerbError as exc:
+        shared = getattr(request.state, "shared_session", None)
+        if shared is not None and spec.verb == "audit_override_request" and exc.status == "denied":
+            await shared.save("audit")
         return _respond(
             spec=spec,
             verb=spec.verb,
@@ -1375,6 +1388,8 @@ async def get_session(
     if selected is not None:
         _allow_run_control(request, selected)
         run = await read_run_state(request.app.state.control_plane, call.tenant_id, selected)
+    from hypermesh_gateway_service.shared_sessions import load_session
+    await load_session(request, call.tenant_id, call.subject, "cache")
     return _session_view(
         call.store,
         tenant_id=call.tenant_id,
@@ -1385,7 +1400,7 @@ async def get_session(
 
 
 async def get_audit(request: Request, lease_id: uuid.UUID | None = None) -> dict[str, Any]:
-    call = await _open_verb(request, lease_id=lease_id, model=None)
+    call = await _open_verb(request, lease_id=lease_id, model=None, documents=("audit",))
     return {
         "object": "hypermesh.router_audit_overrides",
         "overrides": [
