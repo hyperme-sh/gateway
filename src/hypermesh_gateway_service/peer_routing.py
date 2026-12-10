@@ -1,6 +1,5 @@
 """Move a chat once through the configured private edge to its handshake owner."""
 
-from ipaddress import IPv4Address, IPv4Network
 import os
 import re
 from time import time
@@ -25,13 +24,13 @@ def replica_name():
     return value
 
 
-def edge_connection():
-    address = IPv4Address(os.environ["GATEWAY_PRIVATE_EDGE_IP"])
-    if not any(address in IPv4Network(net) for net in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")):
-        raise ValueError("Gateway relay requires a private edge address")
+def edge_connection(replica):
+    suffix = os.environ["GATEWAY_PEER_DNS_SUFFIX"]
     hostname = os.environ["GATEWAY_EDGE_HOSTNAME"]
-    if not all(REPLICA.fullmatch(label) for label in hostname.split(".")):
-        raise ValueError("Invalid TLS edge hostname")
+    for name in (suffix, hostname):
+        if not all(REPLICA.fullmatch(label) for label in name.split(".")):
+            raise ValueError("Invalid Edge DNS binding")
+    address = f"{replica}.{suffix}"
     context = ssl.create_default_context(cafile=os.environ.get("GATEWAY_EDGE_CA_FILE"))
     return address, hostname, context
 
@@ -74,7 +73,7 @@ async def relay_to_owner(request, plane, tenant, ticket, *, ir):
     headers.update({TARGET_HEADER: target, "X-Tenant-ID": str(tenant), "Content-Type": "application/json",
                     "X-Hypermesh-Lease-Id": str(ticket.lease_id), "Accept-Encoding": "identity"})
     payload = await request.body()
-    address, hostname, context = edge_connection()
+    address, hostname, context = edge_connection(target)
     headers["Host"] = hostname
     client = httpx.AsyncClient(timeout=chat_timeout(), follow_redirects=False, trust_env=False, verify=context)
     try:
@@ -88,16 +87,33 @@ async def relay_to_owner(request, plane, tenant, ticket, *, ir):
         await client.aclose()
         raise
 
+    closed = False
+
+    async def close():
+        nonlocal closed
+        if not closed:
+            closed = True
+            with anyio.CancelScope(shield=True):
+                try:
+                    await response.aclose()
+                finally:
+                    await client.aclose()
+
     async def stream():
         try:
             async for block in response.aiter_bytes():
                 yield block
         finally:
-            with anyio.CancelScope(shield=True):
-                await response.aclose()
-                await client.aclose()
+            await close()
+
+    class OwnerResponse(StreamingResponse):
+        async def __call__(self, scope, receive, send):
+            try:
+                await super().__call__(scope, receive, send)
+            finally:
+                await close()
 
     returned = {name: response.headers[name] for name in (
-        "Content-Type", "Cache-Control", "Retry-After", NOT_READY_REASON_HEADER,
+        "Content-Type", "Cache-Control", "Retry-After", "X-Accel-Buffering", NOT_READY_REASON_HEADER,
     ) if name in response.headers}
-    return StreamingResponse(stream(), status_code=response.status_code, headers=returned)
+    return OwnerResponse(stream(), status_code=response.status_code, headers=returned)

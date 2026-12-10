@@ -19,7 +19,7 @@ def chat_request(headers):
 
 async def test_chat_reaches_the_current_owner_once(monkeypatch):
     monkeypatch.setenv("GATEWAY_REPLICA_NAME", "spanogw000000")
-    monkeypatch.setenv("GATEWAY_PRIVATE_EDGE_IP", "10.1.1.1")
+    monkeypatch.setenv("GATEWAY_PEER_DNS_SUFFIX", "edge.test")
     monkeypatch.setenv("GATEWAY_EDGE_HOSTNAME", "gateway.example.test")
     monkeypatch.setattr(peer_routing, "time", lambda: 1000)
     ticket = SimpleNamespace(lease_id=uuid4(), tunnel_id=uuid4(), peer_public_key="peer-key")
@@ -31,19 +31,20 @@ async def test_chat_reaches_the_current_owner_once(monkeypatch):
 
     async def sink(req):
         calls.append(req)
-        assert str(req.url) == "https://10.1.1.1/v1/ir/chat/completions"
+        assert str(req.url) == "https://spanogw000001.edge.test/v1/ir/chat/completions"
         assert req.headers["host"] == req.extensions["sni_hostname"] == "gateway.example.test"
         assert req.headers["X-Gateway-Peer-Replica"] == owner["replica"]
         assert req.headers["X-Hypermesh-Lease-Id"] == str(ticket.lease_id)
         assert req.headers["Authorization"] == "Bearer fixture"
         assert "X-Forwarded-Host" not in req.headers
-        return httpx.Response(200, content=b"streamed", headers={"Content-Type": "text/event-stream"})
+        return httpx.Response(200, content=b"streamed", headers={"Content-Type": "text/event-stream", "X-Accel-Buffering": "no"})
 
     client = httpx.AsyncClient(transport=httpx.MockTransport(sink))
     monkeypatch.setattr(peer_routing.httpx, "AsyncClient", lambda **kwargs: client)
     request = chat_request({"Authorization": "Bearer fixture", "X-Forwarded-Host": "unused.invalid"})
     response = await peer_routing.relay_to_owner(request, plane, tenant, ticket, ir=True)
     assert b"".join([chunk async for chunk in response.body_iterator]) == b"streamed"
+    assert response.headers["x-accel-buffering"] == "no"
     assert client.is_closed
     received = chat_request({"X-Gateway-Peer-Replica": owner["replica"]})
     with pytest.raises(HTTPException) as changed:

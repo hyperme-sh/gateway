@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from hypermesh_gateway_service.route_resolve import key_scope_allows
-from hypermesh_gateway_service.peer_routing import relay_to_owner, report_handshakes
+from hypermesh_gateway_service.peer_routing import relay_to_owner, replica_name, report_handshakes
 
 import asyncio
 
@@ -982,9 +982,6 @@ async def _chat(request: Request, body: ChatCompletionRequest) -> StreamingRespo
     cached = cache.get(tenant_id, lease_id)
     organization_id = cached.renter_organization_id if cached else None
     peer_key = cached.peer_public_key if cached else None
-    relayed = await relay_to_owner(request, _control(request), tenant_id, cached, ir=False)
-    if relayed is not None:
-        return relayed
     peer_up = _peer_is_up(request, peer_key)
     try:
         claims = require_chat_posture(
@@ -992,6 +989,7 @@ async def _chat(request: Request, body: ChatCompletionRequest) -> StreamingRespo
             tenant_id,
             lease_id,
             peer_up=peer_up,
+            require_peer=replica_name() is None,
         )
         require_renter_chat_purpose(claims)
     except TicketNotReady as exc:
@@ -1001,6 +999,11 @@ async def _chat(request: Request, body: ChatCompletionRequest) -> StreamingRespo
         raise instance_not_ready(reason) from exc
     _bind_renter_to_ticket(request, grant, claims, tenant_id, cache)
     _require_supported_meter(cached)
+    relayed = await relay_to_owner(request, _control(request), tenant_id, cached, ir=False)
+    if relayed is not None:
+        return relayed
+    if not peer_up:
+        raise instance_not_ready("peer_down")
     _require_door_capacity(request, lease_id)
     await _gate_router_run(request, tenant_id, lease_id)
     body = _router_body(request, grant, tenant_id, body)
@@ -1216,9 +1219,6 @@ async def _ir_chat(request: Request, body: ChatCompletionRequest):
     cached = cache.get(tenant_id, lease_id)
     organization_id = cached.renter_organization_id if cached else None
     peer_key = cached.peer_public_key if cached else None
-    relayed = await relay_to_owner(request, _control(request), tenant_id, cached, ir=True)
-    if relayed is not None:
-        return relayed
     peer_up = _peer_is_up(request, peer_key)
     try:
         claims = require_chat_posture(
@@ -1226,6 +1226,7 @@ async def _ir_chat(request: Request, body: ChatCompletionRequest):
             tenant_id,
             lease_id,
             peer_up=peer_up,
+            require_peer=replica_name() is None,
         )
         require_ir_chat_purpose(claims)
     except TicketNotReady as exc:
@@ -1235,6 +1236,11 @@ async def _ir_chat(request: Request, body: ChatCompletionRequest):
         raise instance_not_ready(reason) from exc
     _bind_auditor_to_ticket(request, grant, claims, tenant_id, cache)
     _require_supported_meter(cached)
+    relayed = await relay_to_owner(request, _control(request), tenant_id, cached, ir=True)
+    if relayed is not None:
+        return relayed
+    if not peer_up:
+        raise instance_not_ready("peer_down")
     _require_door_capacity(request, lease_id)
     await _gate_router_run(request, tenant_id, lease_id)
     body = _router_body(request, grant, tenant_id, body)
