@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from hypermesh_gateway_service.route_resolve import key_scope_allows
+from hypermesh_gateway_service.peer_routing import relay_to_owner, report_handshakes
 
 import asyncio
 
@@ -417,6 +418,7 @@ async def refresh_known_tenants(
         try:
             tunnels = await refresh_assignments(plane, cache, tenant_id)
             applied = apply_allocated_tunnels(tunnels)
+            await report_handshakes(plane, tenant_id, tunnels)
             allocated = {
                 tunnel.peer_public_key
                 for tunnel in tunnels
@@ -980,6 +982,9 @@ async def _chat(request: Request, body: ChatCompletionRequest) -> StreamingRespo
     cached = cache.get(tenant_id, lease_id)
     organization_id = cached.renter_organization_id if cached else None
     peer_key = cached.peer_public_key if cached else None
+    relayed = await relay_to_owner(request, _control(request), tenant_id, cached, ir=False)
+    if relayed is not None:
+        return relayed
     peer_up = _peer_is_up(request, peer_key)
     try:
         claims = require_chat_posture(
@@ -1211,6 +1216,9 @@ async def _ir_chat(request: Request, body: ChatCompletionRequest):
     cached = cache.get(tenant_id, lease_id)
     organization_id = cached.renter_organization_id if cached else None
     peer_key = cached.peer_public_key if cached else None
+    relayed = await relay_to_owner(request, _control(request), tenant_id, cached, ir=True)
+    if relayed is not None:
+        return relayed
     peer_up = _peer_is_up(request, peer_key)
     try:
         claims = require_chat_posture(

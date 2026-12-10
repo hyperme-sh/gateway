@@ -159,6 +159,23 @@ class HttpControlPlane:
         return uuid.UUID(body["gateway_id"])
 
 
+    async def report_peer_owner(self, tenant_id, tunnel_id, observation):
+        async with httpx.AsyncClient(timeout=5, trust_env=False) as client:
+            response = await client.put(
+                f"{self._base}/api/v1/hypermesh/gateway/tunnels/{tunnel_id}/peer-owner",
+                headers=self._headers(tenant_id), json=observation,
+            )
+            response.raise_for_status()
+
+    async def read_peer_owner(self, tenant_id, tunnel_id):
+        async with httpx.AsyncClient(timeout=5, trust_env=False) as client:
+            response = await client.get(
+                f"{self._base}/api/v1/hypermesh/gateway/tunnels/{tunnel_id}/peer-owner",
+                headers=self._headers(tenant_id),
+            )
+            response.raise_for_status()
+            return response.json()
+
     async def list_tunnels(self, tenant_id: uuid.UUID) -> list[GatewayTunnel]:
         async with httpx.AsyncClient(timeout=15.0) as client:
             response = await client.get(
