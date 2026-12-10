@@ -19,7 +19,7 @@ def chat_request(headers):
 
 async def test_chat_reaches_the_current_owner_once(monkeypatch):
     monkeypatch.setenv("GATEWAY_REPLICA_NAME", "spanogw000000")
-    monkeypatch.setenv("GATEWAY_PEER_DNS_SUFFIX", "edge.test")
+    monkeypatch.setenv("GATEWAY_PEER_DNS_SUFFIX", "3b4f.internal.cloudapp.net")
     monkeypatch.setenv("GATEWAY_EDGE_HOSTNAME", "gateway.example.test")
     monkeypatch.setattr(peer_routing, "time", lambda: 1000)
     ticket = SimpleNamespace(lease_id=uuid4(), tunnel_id=uuid4(), peer_public_key="peer-key")
@@ -31,7 +31,7 @@ async def test_chat_reaches_the_current_owner_once(monkeypatch):
 
     async def sink(req):
         calls.append(req)
-        assert str(req.url) == "https://spanogw000001.edge.test:8443/v1/ir/chat/completions"
+        assert str(req.url) == "https://spanogw000001.3b4f.internal.cloudapp.net:8443/v1/ir/chat/completions"
         assert req.headers["host"] == req.extensions["sni_hostname"] == "gateway.example.test"
         assert req.headers["X-Gateway-Peer-Replica"] == owner["replica"]
         assert req.headers["X-Hypermesh-Lease-Id"] == str(ticket.lease_id)

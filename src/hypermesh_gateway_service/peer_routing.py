@@ -15,6 +15,7 @@ from hypermesh_gateway_service.wg import PEER_HANDSHAKE_STALE_S, peer_handshake_
 
 TARGET_HEADER = "X-Gateway-Peer-Replica"
 REPLICA = re.compile(r"[a-z][a-z0-9-]{0,62}")
+DNS_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 
 
 def replica_name():
@@ -28,7 +29,7 @@ def edge_connection(replica):
     suffix = os.environ["GATEWAY_PEER_DNS_SUFFIX"]
     hostname = os.environ["GATEWAY_EDGE_HOSTNAME"]
     for name in (suffix, hostname):
-        if not all(REPLICA.fullmatch(label) for label in name.split(".")):
+        if len(name) > 253 or not all(DNS_LABEL.fullmatch(label) for label in name.split(".")):
             raise ValueError("Invalid Edge DNS binding")
     address = f"{replica}.{suffix}"
     context = ssl.create_default_context(cafile=os.environ.get("GATEWAY_EDGE_CA_FILE"))
