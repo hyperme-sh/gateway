@@ -144,13 +144,14 @@ def create_app(
             if refresh_s <= 0:
                 return
             while not stop.is_set():
+                started = time.monotonic()
                 complete = await refresh_known_tenants(
                     app.state.control_plane,
                     app.state.ticket_cache,
                     app.state.meter_queue,
                     app.state.safety_recorder,
                 )
-                app.state.last_peer_sync = time.monotonic() if complete else None
+                app.state.last_peer_sync = started if complete else None
                 try:
                     await asyncio.wait_for(stop.wait(), timeout=refresh_s)
                     return
