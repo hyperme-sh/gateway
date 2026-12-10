@@ -16,6 +16,7 @@ async def test_idle_replica_requires_recent_plane_sync_and_host_identity(
     assert (await http_client.get(path)).status_code == 503
     cache = TicketCache()
     cache.watch(tenant_id)
+    monkeypatch.setattr(wireguard_host, "identity", lambda expected: expected)
     assert await refresh_known_tenants(control_plane, cache)
     app.state.peer_sync_max_age = 30
     app.state.last_peer_sync = time.monotonic()
@@ -26,9 +27,13 @@ async def test_idle_replica_requires_recent_plane_sync_and_host_identity(
         raise RuntimeError("interface unavailable")
 
     monkeypatch.setattr(wireguard_host, "identity", missing)
+    # Public requests consume the cached result without calling the host helper.
+    assert (await http_client.get(path)).status_code == 200
+    assert not await refresh_known_tenants(control_plane, cache)
+    app.state.last_peer_sync = None
     assert (await http_client.get(path)).status_code == 503
     monkeypatch.setattr(wireguard_host, "identity", lambda expected: expected)
-    app.state.last_peer_sync -= 31
+    app.state.last_peer_sync = time.monotonic() - 31
     assert (await http_client.get(path)).status_code == 503
 
 

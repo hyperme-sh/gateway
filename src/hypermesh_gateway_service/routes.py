@@ -443,6 +443,10 @@ async def refresh_known_tenants(
         await flush_meter_queue(plane, queue)
     if safety is not None and safety.pending:
         await safety.flush(plane)
+    try:
+        await anyio.to_thread.run_sync(wireguard_host.identity, os.getenv("HYPERMESH_WG_EXPECTED_PUBLIC_KEY"))
+    except (ValueError, RuntimeError):
+        return False
     return complete
 
 
@@ -869,10 +873,6 @@ async def peer_sync_health(request: Request) -> dict[str, str]:
     last_sync = getattr(request.app.state, "last_peer_sync", None)
     if last_sync is None or time.monotonic() - last_sync > request.app.state.peer_sync_max_age:
         raise HTTPException(status_code=503, detail="Peer sync unavailable")
-    try:
-        await anyio.to_thread.run_sync(wireguard_host.identity, os.getenv("HYPERMESH_WG_EXPECTED_PUBLIC_KEY"))
-    except (ValueError, RuntimeError):
-        raise HTTPException(status_code=503, detail="WireGuard identity unavailable") from None
     return {"status": "ready"}
 
 
