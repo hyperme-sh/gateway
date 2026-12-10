@@ -1,8 +1,9 @@
 import base64
+from dataclasses import replace
 import os
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 import uuid
 
 import pytest
@@ -96,3 +97,45 @@ def test_message_reader_caps_input_and_preserves_only_one_request():
     connection.recv.side_effect = [b"x" * (wireguard_host.MAX_MESSAGE + 1)]
     with pytest.raises(ValueError, match="Invalid WireGuard host message"):
         wireguard_host.read_message(connection)
+
+
+def test_scale_out_reconciles_each_replica_against_its_kernel():
+    def replica():
+        routes = {}
+        writes = []
+
+        def run(args, **kwargs):
+            _, operation, _, *fields = args
+            if operation == "show":
+                output = PUBLIC if fields == ["public-key"] else "\n".join(
+                    f"{peer}\t{route}" for peer, route in routes.items()
+                )
+            else:
+                _, peer, verb, *values = fields
+                if verb == "remove":
+                    routes.pop(peer, None)
+                else:
+                    routes[peer], = values
+                writes.append(fields)
+                output = ""
+            return SimpleNamespace(stdout=output)
+
+        return wireguard_host.Interface("wg-hm", "10.77.0.0/24", PUBLIC, run=run), routes, writes
+
+    allocation = GatewayTunnel(tunnel_id=uuid.uuid4(), lease_id=None, status="allocated",
+                               endpoint="", server_public_key=PUBLIC, server_private_key=None,
+                               peer_public_key=PEER, allowed_ips="10.77.0.2/32", client_address="10.77.0.2/32")
+    for service, routes, writes in (replica(), replica()):
+        def request(operation, **fields):
+            return service.handle({"operation": operation, **fields})
+
+        env = {wireguard_host.SOCKET_ENV: "/fixture", "HYPERMESH_WG_EXPECTED_PUBLIC_KEY": PUBLIC}
+        with patch.dict(os.environ, env), patch.object(wireguard_host, "request", request):
+            assert apply_allocated_tunnels([allocation]) == 1
+            assert apply_allocated_tunnels([allocation]) == 1
+            assert len(writes) == 1
+            routes[PEER] = "10.77.0.3/32"
+            assert apply_allocated_tunnels([allocation]) == 1
+            assert routes[PEER] == "10.77.0.2/32"
+            assert apply_allocated_tunnels([replace(allocation, status="revoked")]) == 0
+            assert routes == {}

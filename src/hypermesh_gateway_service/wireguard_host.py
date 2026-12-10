@@ -130,12 +130,16 @@ class Interface:
                 self.network.network_address + 1,
             }:
                 raise ValueError("Peer address is outside the assigned WireGuard host range")
+            desired = f"{address}/32"
+            installed = False
             for row in self.wg("show", self.name, "allowed-ips").splitlines():
                 owner, *routes = row.replace(",", " ").split()
-                if owner != peer and any(address in ipaddress.ip_network(route)
-                                         for route in routes if route != "(none)"):
+                if owner == peer:
+                    installed = routes == [desired]
+                elif any(address in ipaddress.ip_network(route) for route in routes if route != "(none)"):
                     raise ValueError("WireGuard route belongs to a different peer")
-            self.wg("set", self.name, "peer", peer, "allowed-ips", f"{address}/32")
+            if not installed:
+                self.wg("set", self.name, "peer", peer, "allowed-ips", desired)
         elif operation == "remove":
             self.wg("set", self.name, "peer", peer, "remove")
         else:
