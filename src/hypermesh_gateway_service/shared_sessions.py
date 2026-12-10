@@ -3,7 +3,6 @@
 from collections import OrderedDict
 from dataclasses import asdict
 from hashlib import sha256
-import os
 import time
 
 import httpx
@@ -16,6 +15,9 @@ _CALLER = TypeAdapter(CallerSession)
 
 
 class SharedSession(RouterVerbStore):
+    storage = "plane_postgresql"
+    retention_seconds = 24 * 60 * 60
+
     def __init__(self, plane, tenant, subject):
         super().__init__(clock=time.time)
         self.plane = plane
@@ -68,14 +70,3 @@ class SharedSession(RouterVerbStore):
             raise DoorError(503, "Router session is unavailable.", "router_session_unavailable") from None
         except httpx.HTTPError:
             raise DoorError(503, "Router session is unavailable.", "router_session_unavailable") from None
-
-
-async def load_session(request, tenant, subject, *kinds):
-    if not os.environ.get("GATEWAY_REPLICA_NAME"):
-        return
-    state = getattr(request.state, "shared_session", None)
-    if state is None:
-        state = SharedSession(request.app.state.control_plane, tenant, subject)
-        request.state.shared_session = state
-    for kind in kinds:
-        await state.load(kind)

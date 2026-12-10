@@ -943,3 +943,40 @@ async def test_run_control_limits_apply_before_plane_calls(http_client, app, ten
     assert (await _verb(http_client, headers, "pause", lease_id=lease)).status_code == 200
     assert (await _verb(http_client, headers, "pause", lease_id=lease)).status_code == 429
     assert write.await_count == 1
+
+
+@pytest.mark.parametrize("replicated", [False, True])
+async def test_surfaced_caller_retention_matches_storage(
+    replicated, monkeypatch, http_client, app, tenant_headers, tenant_id
+):
+    if replicated:
+        monkeypatch.setenv("GATEWAY_REPLICA_NAME", "edge-first")
+    else:
+        monkeypatch.delenv("GATEWAY_REPLICA_NAME", raising=False)
+    rows = {}
+
+    async def read_document(tenant, key):
+        return rows.get((tenant, key), {"document": {}, "revision": None})
+
+    async def write_document(tenant, key, revision, document):
+        rows[tenant, key] = {"document": document, "revision": str(uuid.uuid4())}
+
+    monkeypatch.setattr(app.state.control_plane, "read_router_document", read_document, raising=False)
+    monkeypatch.setattr(app.state.control_plane, "write_router_document", write_document, raising=False)
+    lease_id = uuid.uuid4()
+    _plant(app, tenant_id, lease_id)
+    headers = _renter(tenant_headers)
+    contract = {
+        "storage": "plane_postgresql" if replicated else "process_memory",
+        "durable": replicated,
+        "retention_seconds_after_write": 86400 if replicated else None,
+    }
+    result = await _verb(http_client, headers, "style", lease_id=lease_id, args={"text": "brief"})
+    assert result.status_code == 200, result.text
+    assert result.json()["caller_session"] == contract
+    if replicated:
+        monkeypatch.setenv("GATEWAY_REPLICA_NAME", "edge-second")
+    result = await http_client.get("/v1/router/session", headers=headers, params={"lease_id": str(lease_id)})
+    assert result.status_code == 200, result.text
+    assert result.json()["prompt"]["style"] == "brief"
+    assert {key: result.json()[key] for key in contract} == contract
