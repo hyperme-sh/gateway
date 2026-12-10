@@ -1,0 +1,43 @@
+import time
+
+import pytest
+
+from hypermesh_gateway_service import wireguard_host
+from hypermesh_gateway_service.routes import refresh_known_tenants
+from hypermesh_gateway_service.tickets import TicketCache
+
+
+@pytest.mark.asyncio
+async def test_idle_replica_requires_recent_plane_sync_and_host_identity(
+    app, http_client, monkeypatch, control_plane, tenant_id,
+):
+    path = "/api/v1/hypermesh-gateway/peer-sync-health"
+    app.state.last_peer_sync = None
+    assert (await http_client.get(path)).status_code == 503
+    cache = TicketCache()
+    cache.watch(tenant_id)
+    assert await refresh_known_tenants(control_plane, cache)
+    app.state.peer_sync_max_age = 30
+    app.state.last_peer_sync = time.monotonic()
+    monkeypatch.setattr(wireguard_host, "identity", lambda expected: expected)
+    assert (await http_client.get(path)).status_code == 200
+
+    def missing(expected):
+        raise RuntimeError("interface unavailable")
+
+    monkeypatch.setattr(wireguard_host, "identity", missing)
+    assert (await http_client.get(path)).status_code == 503
+    monkeypatch.setattr(wireguard_host, "identity", lambda expected: expected)
+    app.state.last_peer_sync -= 31
+    assert (await http_client.get(path)).status_code == 503
+
+
+@pytest.mark.asyncio
+async def test_failed_plane_pull_cannot_qualify_replica(control_plane, tenant_id, monkeypatch):
+    async def unavailable(tenant):
+        raise RuntimeError("assignments unavailable")
+
+    monkeypatch.setattr(control_plane, "list_tunnels", unavailable)
+    cache = TicketCache()
+    cache.watch(tenant_id)
+    assert not await refresh_known_tenants(control_plane, cache)

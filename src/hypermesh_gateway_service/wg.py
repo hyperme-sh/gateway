@@ -135,22 +135,25 @@ def _ensure_address() -> None:
         logger.info("wireguard address already present on %s", WG_IFACE)
 
 
-def remove_peer(peer_public_key: str) -> None:
+def remove_peer(peer_public_key: str) -> bool:
     """Host-level teardown only. Do not call on lease_start or lease_stop."""
 
     if not should_apply() or not peer_public_key:
-        return
+        return False
     if wireguard_host.enabled():
         try:
             wireguard_host.request("remove", peer=peer_public_key)
         except RuntimeError:
             logger.warning("WireGuard host peer removal refused")
-        return
+            return False
+        return True
     try:
         _run(["wg", "set", WG_IFACE, "peer", peer_public_key, "remove"])
         _applied_host_peers.discard(peer_public_key)
     except (FileNotFoundError, subprocess.CalledProcessError):
         logger.info("wireguard peer remove skipped")
+        return False
+    return True
 
 
 def peer_handshake_epoch(peer_public_key: str) -> int | None:

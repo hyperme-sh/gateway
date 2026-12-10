@@ -350,7 +350,8 @@ def apply_allocated_tunnels(tunnels: list[GatewayTunnel]) -> int:
     for tunnel in tunnels:
         key = tunnel.peer_public_key
         if tunnel.status == "revoked" and key and key not in live and owned(tunnel):
-            remove_peer(key)
+            if remove_peer(key) is False and host_managed:
+                raise RuntimeError("WireGuard host could not remove a revoked peer")
     applied = 0
     seen: set[str] = set()
     for tunnel in tunnels:
@@ -397,7 +398,7 @@ async def refresh_known_tenants(
     cache: TicketCache,
     queue: MeterQueue | None = None,
     safety: SafetyRecorder | None = None,
-) -> None:
+) -> bool:
     """Background hop. Pull tickets, then apply pending allocated host peers.
 
     Chat still uses the cache if spanopticon is quiet. Apply is add-once
@@ -405,6 +406,7 @@ async def refresh_known_tenants(
     A quiet plane still retries queued usage and safety records on this hop.
     """
 
+    complete = True
     list_index = getattr(plane, "list_key_index", None)
     if list_index is not None:
         try:
@@ -413,29 +415,34 @@ async def refresh_known_tenants(
                 (entry.tenant_id, entry.fingerprint, entry.kind) for entry in entries
             )
         except Exception:
+            complete = False
             logger.info("key index refresh skipped")
     for tenant_id in cache.known_tenants():
         try:
             tunnels = await refresh_assignments(plane, cache, tenant_id)
-            applied = apply_allocated_tunnels(tunnels)
+            applied = await anyio.to_thread.run_sync(apply_allocated_tunnels, tunnels)
             await report_handshakes(plane, tenant_id, tunnels)
             allocated = {
                 tunnel.peer_public_key
                 for tunnel in tunnels
                 if tunnel.status == "allocated" and tunnel.peer_public_key
+                and (not wireguard_host.enabled() or tunnel.server_public_key == os.getenv("HYPERMESH_WG_EXPECTED_PUBLIC_KEY"))
             }
             if applied != len(allocated):
+                complete = False
                 logger.warning(
                     "wireguard assignment reconciliation incomplete allocated_peers=%d applied_peers=%d",
                     len(allocated),
                     applied,
                 )
         except Exception:
+            complete = False
             logger.info("assignment refresh skipped")
     if queue is not None:
         await flush_meter_queue(plane, queue)
     if safety is not None and safety.pending:
         await safety.flush(plane)
+    return complete
 
 
 async def _pull_assignments(request: Request, tenant_id: uuid.UUID) -> list[GatewayTunnel]:
@@ -672,7 +679,8 @@ async def _tenant_from_api_key(
                         entries = list(await list_index())
                     _note_index(cache, entries)
                 except Exception:
-                    logger.info("key index refresh skipped")
+                    complete = False
+            logger.info("key index refresh skipped")
             try:
                 if refresh_watched and _cached_key_tenant(cache, fingerprint, ir=ir) is None:
                     await _refresh_watched_key_tenant(request, plane, cache)
@@ -854,6 +862,19 @@ async def _list_models(request: Request) -> dict[str, Any]:
 async def key_scope_capabilities():
     # Versioned protocol metadata only: no credentials, tenant IDs or state.
     return {'api_key_scope_version':1,'require_key_scope':os.environ.get('HYPERMESH_REQUIRE_KEY_SCOPE')=='1'}
+
+
+@router.get("/peer-sync-health", include_in_schema=False)
+async def peer_sync_health(request: Request) -> dict[str, str]:
+    """Host readiness, including the retained interface even on an idle node."""
+    last_sync = getattr(request.app.state, "last_peer_sync", None)
+    if last_sync is None or time.monotonic() - last_sync > request.app.state.peer_sync_max_age:
+        raise HTTPException(status_code=503, detail="Peer sync unavailable")
+    try:
+        await anyio.to_thread.run_sync(wireguard_host.identity, os.getenv("HYPERMESH_WG_EXPECTED_PUBLIC_KEY"))
+    except (ValueError, RuntimeError):
+        raise HTTPException(status_code=503, detail="WireGuard identity unavailable") from None
+    return {"status": "ready"}
 
 
 @router.get("/ready")
