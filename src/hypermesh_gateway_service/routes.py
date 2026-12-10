@@ -782,6 +782,8 @@ async def _open_door(
     request: Request, body: ChatCompletionRequest, *, ir: bool
 ) -> tuple[RenterGrant, uuid.UUID, uuid.UUID]:
     grant, tenant_id, raw_key = await _authorize_caller(request, ir=ir)
+    from hypermesh_gateway_service.shared_sessions import load_session
+    await load_session(request, tenant_id, grant.router_subject, "caller")
     purposes = IR_CHAT_PURPOSES if ir else RENTER_CHAT_PURPOSES
     requested_lease_id = _optional_lease_id(request, body)
     try:

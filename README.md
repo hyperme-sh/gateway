@@ -24,7 +24,7 @@ The router interprets the verb and applies its own policy. It does not command t
 
 Run control is per lease. `pause`, `drain`, and `cancel` make gateway replicas refuse new completions on both chat doors (`409` `run_paused`, `run_draining`, or `run_cancelled`). `resume` accepts them again. A completion already handed to the host is not revoked. `cancel` then `pause` or `drain` is rejected until `resume`. Plane PostgreSQL stores the lease run state. Replicas read it before forwarding new work. Pause and drain leave host execution alone.
 
-Caller session (model pin, routing, prompt text, attachments, frames) is per tenant and credential subject: the signed JWT issuer and `sub` (never email or display username), or the API key prefix, scoped by credential kind. JWTs without a nonempty `sub` cannot access router state. It is also process-local.
+Caller session (model pin, routing, prompt text, attachments, frames) is per tenant and credential subject: the signed JWT issuer and `sub` (never email or display username), or the API key prefix, scoped by credential kind. JWTs without a nonempty `sub` cannot access router state. On Edge replicas, Plane PostgreSQL shares this state across replicas of the registered Gateway. Each caller document expires 24 hours after its last successful update. Reads do not renew it. Concurrent edits return 409 so clients can reread and retry. Standalone Gateways keep transient in-memory sessions.
 
 | Family | Verb | Wired | What this process does |
 | --- | --- | --- | --- |
