@@ -72,6 +72,7 @@ def test_wireguard_host_refuses_outside_and_occupied_routes():
             "allowed-ips": f"{OTHER}\t10.77.0.3/32, 10.77.0.4/32\n",
             "latest-handshakes": f"{PEER}\t120\n",
             "transfer": f"{PEER}\t340\t560\n",
+            "endpoints": f"{PEER}\t127.0.0.1:54400\n",
         }.get(arguments[-1], "")
         return SimpleNamespace(stdout=output)
 
@@ -83,6 +84,8 @@ def test_wireguard_host_refuses_outside_and_occupied_routes():
     assert service.handle({"operation": "apply", "peer": PEER, "address": "10.77.0.2"}) == {"ok": True}
     assert commands[-1] == ["/usr/bin/wg", "set", "wg0", "peer", PEER, "allowed-ips", "10.77.0.2/32"]
     assert service.handle({"operation": "stats", "peer": PEER}) == {"ok": True, "handshake": 120, "rx": 340, "tx": 560}
+    assert service.handle({"operation": "endpoint-key", "address": "127.0.0.1", "port": 54400}) == {"ok": True, "peer": PEER}
+    assert service.handle({"operation": "endpoint-key", "address": "127.0.0.1", "port": 54401}) == {"ok": True, "peer": None}
     with pytest.raises(ValueError, match="Unsupported"):
         service.handle({"operation": "private-key"})
     assert not any("dump" in command or "private-key" in command for command in commands)

@@ -153,6 +153,20 @@ def remove_peer(peer_public_key: str) -> None:
         logger.info("wireguard peer remove skipped")
 
 
+def endpoint_peer_key(address: str, port: int) -> str | None:
+    """Read the peer identity assigned to this relay socket by the kernel."""
+    try:
+        if wireguard_host.enabled():
+            reply = wireguard_host.request("endpoint-key", address=address, port=port)
+            return wireguard_host.public_key(reply["peer"]) if reply.get("peer") else None
+        result = subprocess.run(
+            ["wg", "show", WG_IFACE, "endpoints"], check=True, capture_output=True, text=True, timeout=2
+        )
+        return wireguard_host.endpoint_key(result.stdout, address, port)
+    except (ValueError, OSError, RuntimeError, subprocess.SubprocessError):
+        return None
+
+
 def peer_handshake_epoch(peer_public_key: str) -> int | None:
     """Last handshake unix time for a host peer. None if dump cannot be read.
 
