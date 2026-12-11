@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import os
 import re
+import time
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request, status
@@ -136,18 +137,22 @@ def create_app(
         if gateway_service_secret is not None:
             app.state.gateway_service_secret = gateway_service_secret
         refresh_s = float(os.environ.get("HYPERMESH_ASSIGNMENT_REFRESH_S", "30"))
+        app.state.last_peer_sync = None
+        app.state.peer_sync_max_age = min(180.0, max(15.0, refresh_s * 3))
         stop = asyncio.Event()
 
         async def _refresh_loop() -> None:
             if refresh_s <= 0:
                 return
             while not stop.is_set():
-                await refresh_known_tenants(
+                started = time.monotonic()
+                complete = await refresh_known_tenants(
                     app.state.control_plane,
                     app.state.ticket_cache,
                     app.state.meter_queue,
                     app.state.safety_recorder,
                 )
+                app.state.last_peer_sync = started if complete else None
                 try:
                     await asyncio.wait_for(stop.wait(), timeout=refresh_s)
                     return

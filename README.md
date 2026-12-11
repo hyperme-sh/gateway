@@ -2,6 +2,8 @@
 
 `hypermesh-gateway-service` 0.2.3 is the Hypermesh data-plane gateway. It caches signed lease tickets from the control plane, keeps a WireGuard peer to each assigned host, and proxies renter chat to the host that ticket names. The Python package entry point is `python -m hypermesh_gateway_service.main`. The application factory is `hypermesh_gateway_service.app.create_app`.
 
+Public rollout checks use `GET /health/live` for process liveness and `GET /health/ready` for readiness. A standalone Gateway becomes ready after startup. An Edge replica also requires a recent successful Plane assignment sync and its expected WireGuard identity. Neither check needs a renter credential or active lease.
+
 ## Why
 
 A renter’s chat has to reach one leased host, and only that host, for as long as the lease is valid. The control plane decides the assignment and signs the lease ticket. This process is the hop that enforces the ticket and carries the traffic: it checks tenant, purpose, expiry, revocation, and host certification locally, then forwards the completion across a standing WireGuard tunnel. Putting that check on the gateway keeps lease authorization on the path that actually talks to the host.
