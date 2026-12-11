@@ -125,3 +125,19 @@ def test_revoked_peer_removal_failure_cannot_qualify_a_replica(monkeypatch, host
     )
     with pytest.raises(RuntimeError, match="could not remove"):
         apply_allocated_tunnels([revoked])
+
+
+@pytest.mark.parametrize("interfaces, removed", [
+    ([(1, "lo")], True),
+    ([(1, "lo"), (2, wg.WG_IFACE)], False),
+    (OSError("unavailable"), False),
+])
+def test_direct_revocation_before_interface_creation(monkeypatch, interfaces, removed):
+    monkeypatch.delenv(wireguard_host.SOCKET_ENV, raising=False)
+    monkeypatch.setattr(wg, "should_apply", lambda: True)
+    monkeypatch.setattr(wg, "_applied_host_peers", {PEER})
+    monkeypatch.setattr(wg, "_run", Mock(side_effect=wg.subprocess.CalledProcessError(1, "wg")))
+    devices = Mock(side_effect=interfaces) if isinstance(interfaces, OSError) else Mock(return_value=interfaces)
+    monkeypatch.setattr(wg.socket, "if_nameindex", devices)
+    assert wg.remove_peer(PEER) is removed
+    assert (PEER in wg._applied_host_peers) is not removed

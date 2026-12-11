@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import logging
 import os
+import socket
 import subprocess
 import tempfile
 import time
@@ -165,10 +166,17 @@ def remove_peer(peer_public_key: str) -> bool:
         return True
     try:
         _run(["wg", "set", WG_IFACE, "peer", peer_public_key, "remove"])
-        _applied_host_peers.discard(peer_public_key)
-    except (FileNotFoundError, subprocess.CalledProcessError):
-        logger.info("wireguard peer remove skipped")
+    except FileNotFoundError:
         return False
+    except subprocess.CalledProcessError:
+        # A direct replica can receive revocations before its first allocation
+        # creates the interface. A missing interface contains no revoked peers.
+        try:
+            if any(name == WG_IFACE for _, name in socket.if_nameindex()):
+                return False
+        except OSError:
+            return False
+    _applied_host_peers.discard(peer_public_key)
     return True
 
 
