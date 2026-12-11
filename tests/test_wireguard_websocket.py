@@ -43,8 +43,25 @@ def test_binary_wireguard_datagrams_round_trip(client, monkeypatch):
             reply = b"\x02" + bytes(91)
             listener.sendto(reply, source)
             assert ws.receive_bytes() == reply
+            assert client.app.state.wireguard_admission.established == 1
+            assert not client.app.state.wireguard_admission.pending
             ws.send_text("invalid")
             with pytest.raises(WebSocketDisconnect) as closed:
                 ws.receive_bytes()
             assert closed.value.code == 1003
-    assert client.app.state.wireguard_websockets == 0
+    assert client.app.state.wireguard_admission.established == 0
+
+
+def test_pending_upgrades_have_separate_source_and_process_budgets(monkeypatch):
+    monkeypatch.setattr(transport, "MAX_PENDING", 3)
+    monkeypatch.setattr(transport, "MAX_PENDING_PER_SOURCE", 2)
+    admission = transport.Admission()
+    assert admission.reserve("client-a")
+    assert admission.reserve("client-a")
+    assert not admission.reserve("client-a")
+    assert admission.reserve("client-b")
+    assert not admission.reserve("client-c")
+    assert admission.established == 0
+    admission.release_pending("client-b")
+    assert "client-b" not in admission.pending
+    assert admission.reserve("client-c")
