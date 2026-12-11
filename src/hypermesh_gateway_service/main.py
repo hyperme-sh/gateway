@@ -1,6 +1,7 @@
 import os
 
 import uvicorn
+from hypermesh_gateway_service.wireguard_websocket import MAX_DATAGRAM
 
 
 def main() -> None:
@@ -11,7 +12,7 @@ def main() -> None:
 
     host = os.environ.get("HOST", "0.0.0.0")
     port = int(os.environ.get("PORT", "8000"))
-    uvicorn.run(app, host=host, port=port)
+    uvicorn.run(app, host=host, port=port, ws="websockets-sansio", ws_max_size=MAX_DATAGRAM, ws_per_message_deflate=False)
 
 
 if __name__ == "__main__":

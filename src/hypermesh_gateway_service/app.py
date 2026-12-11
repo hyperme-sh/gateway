@@ -48,6 +48,7 @@ from hypermesh_gateway_service.routes import (
 from hypermesh_gateway_service.verbs import RouterVerbStore
 from hypermesh_gateway_service.verbs import openai_router as verb_openai_router
 from hypermesh_gateway_service.verbs import router as verb_router
+from hypermesh_gateway_service.wireguard_websocket import router as wireguard_router
 from hypermesh_gateway_service.tickets import TicketCache
 
 logger = get_logger(__name__)
@@ -241,6 +242,7 @@ def create_app(
     app.state.verb_store = RouterVerbStore()
     app.include_router(health_router, prefix="/api/v1")
     app.include_router(version_router)
+    app.include_router(wireguard_router)
     app.include_router(hmg_router, prefix="/api/v1")
     app.include_router(verb_router, prefix="/api/v1")
     app.include_router(openai_router)

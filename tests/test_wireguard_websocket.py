@@ -1,0 +1,50 @@
+import socket
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
+
+from hypermesh_gateway_service import wireguard_websocket as transport
+
+PATH = "/v1/tunnels/wireguard"
+
+
+@pytest.fixture
+def client():
+    app = FastAPI()
+    app.include_router(transport.router)
+    with TestClient(app) as client:
+        yield client
+
+
+@pytest.mark.parametrize("suffix,protocol,headers", [
+    ("", [], {}),
+    ("?target=192.0.2.1", [transport.SUBPROTOCOL], {}),
+    ("", [transport.SUBPROTOCOL], {"origin": "https://example.org"}),
+])
+def test_rejects_invalid_upgrades(client, suffix, protocol, headers):
+    with pytest.raises(WebSocketDisconnect):
+        with client.websocket_connect(PATH + suffix, subprotocols=protocol, headers=headers):
+            pytest.fail("unexpected upgrade")
+
+
+def test_binary_wireguard_datagrams_round_trip(client, monkeypatch):
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.settimeout(2)
+        monkeypatch.setenv("HYPERMESH_WG_LISTEN_PORT", str(listener.getsockname()[1]))
+        with client.websocket_connect(PATH, subprotocols=[transport.SUBPROTOCOL]) as ws:
+            assert ws.accepted_subprotocol == transport.SUBPROTOCOL
+            initiation = b"\x01" + bytes(147)
+            ws.send_bytes(initiation)
+            packet, source = listener.recvfrom(512)
+            assert packet == initiation
+            reply = b"\x02" + bytes(91)
+            listener.sendto(reply, source)
+            assert ws.receive_bytes() == reply
+            ws.send_text("invalid")
+            with pytest.raises(WebSocketDisconnect) as closed:
+                ws.receive_bytes()
+            assert closed.value.code == 1003
+    assert client.app.state.wireguard_websockets == 0

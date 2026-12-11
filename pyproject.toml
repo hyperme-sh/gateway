@@ -21,7 +21,7 @@ dependencies = [
 ]
 
 [dependency-groups]
-image = ["uvicorn==0.55.0"]
+image = ["uvicorn==0.55.0", "websockets==17.4"]
 dev = [
     "asgi-lifespan>=2.1.0",
     "httpx>=0.28.0",
