@@ -876,6 +876,20 @@ async def peer_sync_health(request: Request) -> dict[str, str]:
     return {"status": "ready"}
 
 
+@openai_router.get("/health/live", include_in_schema=False)
+async def liveness() -> dict[str, str]:
+    return {"status": "live"}
+
+
+@openai_router.get("/health/ready", include_in_schema=False)
+async def readiness(request: Request) -> dict[str, str]:
+    if replica_name() is not None:
+        return await peer_sync_health(request)
+    if getattr(request.app.state, "ticket_cache", None) is None:
+        raise HTTPException(status_code=503, detail="Gateway starting")
+    return {"status": "ready"}
+
+
 @router.get("/ready")
 async def ready(request: Request) -> dict[str, str]:
     """Process health. Does not probe hosts and does not depend on a lease."""

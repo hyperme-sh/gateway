@@ -7,11 +7,13 @@ from hypermesh_gateway_service.routes import refresh_known_tenants
 from hypermesh_gateway_service.tickets import TicketCache
 
 
+@pytest.mark.parametrize("path", ["/health/ready", "/api/v1/hypermesh-gateway/peer-sync-health"])
 @pytest.mark.asyncio
 async def test_idle_replica_requires_recent_plane_sync_and_host_identity(
-    app, http_client, monkeypatch, control_plane, tenant_id,
+    app, http_client, monkeypatch, control_plane, tenant_id, path,
 ):
-    path = "/api/v1/hypermesh-gateway/peer-sync-health"
+    monkeypatch.setenv("GATEWAY_REPLICA_NAME", "edge-1")
+    assert (await http_client.get("/health/live")).json() == {"status": "live"}
     app.state.last_peer_sync = None
     assert (await http_client.get(path)).status_code == 503
     cache = TicketCache()
@@ -46,3 +48,10 @@ async def test_failed_plane_pull_cannot_qualify_replica(control_plane, tenant_id
     cache = TicketCache()
     cache.watch(tenant_id)
     assert not await refresh_known_tenants(control_plane, cache)
+
+
+@pytest.mark.asyncio
+async def test_standalone_health_needs_no_caller_lease_or_credentials(http_client, monkeypatch):
+    monkeypatch.delenv("GATEWAY_REPLICA_NAME", raising=False)
+    assert (await http_client.get("/health/live")).json() == {"status": "live"}
+    assert (await http_client.get("/health/ready")).json() == {"status": "ready"}
