@@ -2,17 +2,20 @@
 
 import asyncio
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 import os
 import socket
 from ipaddress import IPv4Address, IPv4Network
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
+from hypermesh_gateway_service.wg import endpoint_peer_key
+
 router = APIRouter()
 SUBPROTOCOL = "wireguard.v1"
 MAX_DATAGRAM = 65507
 MAX_CONNECTIONS = 256
+MAX_CONNECTIONS_PER_PEER = 2
 MAX_PENDING = 32
 MAX_PENDING_PER_SOURCE = 4
 # These are RFC 1918 and loopback network boundaries, never remote peer destinations.
@@ -40,7 +43,7 @@ class Admission:
 
     def __init__(self) -> None:
         self.pending: Counter[str] = Counter()
-        self.established = 0
+        self.established: Counter[str] = Counter()
 
     def reserve(self, source: str) -> bool:
         if self.pending.total() >= MAX_PENDING or self.pending[source] >= MAX_PENDING_PER_SOURCE:
@@ -48,13 +51,25 @@ class Admission:
         self.pending[source] += 1
         return True
 
+    def promote(self, source: str, key: str) -> bool:
+        if self.established.total() >= MAX_CONNECTIONS or self.established[key] >= MAX_CONNECTIONS_PER_PEER:
+            return False
+        self.release_pending(source)
+        self.established[key] += 1
+        return True
+
+    def release_established(self, key: str) -> None:
+        self.established[key] -= 1
+        if not self.established[key]:
+            del self.established[key]
+
     def release_pending(self, source: str) -> None:
         self.pending[source] -= 1
         if self.pending[source] == 0:
             del self.pending[source]
 
 
-async def relay(ws: WebSocket, peer: socket.socket, promote: Callable[[], bool]) -> None:
+async def relay(ws: WebSocket, peer: socket.socket, promote: Callable[[tuple[str, int]], Awaitable[bool]]) -> None:
     loop = asyncio.get_running_loop()
 
     async def to_wireguard() -> None:
@@ -78,7 +93,7 @@ async def relay(ws: WebSocket, peer: socket.socket, promote: Callable[[], bool])
                 data = await loop.sock_recv(peer, MAX_DATAGRAM)
             # Cookie replies alone are reachable before peer authentication.
             if not established and data[:4] in (b"\x02\x00\x00\x00", b"\x04\x00\x00\x00"):
-                if not promote():
+                if not await promote(peer.getsockname()):
                     await ws.close(code=1013)
                     return
                 established = True
@@ -113,15 +128,14 @@ async def wireguard_websocket(ws: WebSocket) -> None:
         await ws.close(code=1013)
         return
 
-    established = False
+    established_key = None
 
-    def promote() -> bool:
-        nonlocal established
-        if admission.established >= MAX_CONNECTIONS:
+    async def promote(endpoint: tuple[str, int]) -> bool:
+        nonlocal established_key
+        key = await asyncio.to_thread(endpoint_peer_key, *endpoint)
+        if key is None or not admission.promote(source, key):
             return False
-        admission.release_pending(source)
-        admission.established += 1
-        established = True
+        established_key = key
         return True
 
     try:
@@ -136,7 +150,7 @@ async def wireguard_websocket(ws: WebSocket) -> None:
     except (TimeoutError, OSError):
         await ws.close(code=1011)
     finally:
-        if established:
-            admission.established -= 1
+        if established_key is not None:
+            admission.release_established(established_key)
         else:
             admission.release_pending(source)

@@ -30,6 +30,7 @@ def test_rejects_invalid_upgrades(client, suffix, protocol, headers):
 
 
 def test_binary_wireguard_datagrams_round_trip(client, monkeypatch):
+    monkeypatch.setattr(transport, "endpoint_peer_key", lambda *endpoint: "registered-peer")
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as listener:
         listener.bind(("127.0.0.1", 0))
         listener.settimeout(2)
@@ -43,13 +44,13 @@ def test_binary_wireguard_datagrams_round_trip(client, monkeypatch):
             reply = b"\x02" + bytes(91)
             listener.sendto(reply, source)
             assert ws.receive_bytes() == reply
-            assert client.app.state.wireguard_admission.established == 1
+            assert client.app.state.wireguard_admission.established == {"registered-peer": 1}
             assert not client.app.state.wireguard_admission.pending
             ws.send_text("invalid")
             with pytest.raises(WebSocketDisconnect) as closed:
                 ws.receive_bytes()
             assert closed.value.code == 1003
-    assert client.app.state.wireguard_admission.established == 0
+    assert client.app.state.wireguard_admission.established == {}
 
 
 def test_pending_upgrades_have_separate_source_and_process_budgets(monkeypatch):
@@ -61,7 +62,20 @@ def test_pending_upgrades_have_separate_source_and_process_budgets(monkeypatch):
     assert not admission.reserve("client-a")
     assert admission.reserve("client-b")
     assert not admission.reserve("client-c")
-    assert admission.established == 0
+    assert admission.established == {}
     admission.release_pending("client-b")
     assert "client-b" not in admission.pending
     assert admission.reserve("client-c")
+
+
+def test_established_capacity_is_limited_by_authenticated_key_across_sources(monkeypatch):
+    monkeypatch.setattr(transport, "MAX_CONNECTIONS_PER_PEER", 1)
+    admission = transport.Admission()
+    assert admission.reserve("first")
+    assert admission.promote("first", "key-a")
+    assert admission.reserve("second")
+    assert not admission.promote("second", "key-a")
+    assert admission.promote("second", "key-b")
+    admission.release_established("key-a")
+    assert admission.reserve("third")
+    assert admission.promote("third", "key-a")

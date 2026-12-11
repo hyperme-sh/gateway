@@ -89,6 +89,12 @@ def peer_stats(peer: str) -> tuple[int, int, int]:
     return values
 
 
+def endpoint_key(rows: str, address: str, port: int) -> str | None:
+    endpoint = f"{ipaddress.IPv4Address(address)}:{port}"
+    keys = [row.split()[0] for row in rows.splitlines() if row.split()[1:] == [endpoint]]
+    return public_key(keys[0]) if len(keys) == 1 else None
+
+
 class Interface:
     def __init__(self, name, network, expected, *, run=subprocess.run):
         if not re.fullmatch(r"[A-Za-z0-9_.-]{1,15}", name):
@@ -111,6 +117,7 @@ class Interface:
             "apply": {"operation", "peer", "address"},
             "remove": {"operation", "peer"},
             "stats": {"operation", "peer"},
+            "endpoint-key": {"operation", "address", "port"},
         }
         if not isinstance(operation, str) or set(message) != expected_fields.get(operation):
             raise ValueError("Unsupported WireGuard host operation")
@@ -118,6 +125,12 @@ class Interface:
             raise ValueError("WireGuard host interface is unavailable or has a different identity")
         if operation == "identity":
             return {"ok": True, "public_key": self.expected}
+        if operation == "endpoint-key":
+            port = message["port"]
+            if type(port) is not int or not 1 <= port <= 65535:
+                raise ValueError("Invalid UDP port")
+            key = endpoint_key(self.wg("show", self.name, "endpoints"), message["address"], port)
+            return {"ok": True, "peer": key}
         peer = public_key(message["peer"])
         if peer == self.expected:
             raise ValueError("WireGuard interface key cannot be a peer")
