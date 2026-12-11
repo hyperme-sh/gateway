@@ -111,3 +111,17 @@ def test_direct_interface_identity_uses_its_live_wireguard_device(monkeypatch):
     assert not wg.interface_identity_matches(PUBLIC)
     run.side_effect = OSError()
     assert not wg.interface_identity_matches(PUBLIC)
+
+@pytest.mark.parametrize("host_managed", [False, True])
+def test_revoked_peer_removal_failure_cannot_qualify_a_replica(monkeypatch, host_managed):
+    monkeypatch.setenv("GATEWAY_REPLICA_NAME", "edge-1")
+    monkeypatch.setenv("HYPERMESH_WG_EXPECTED_PUBLIC_KEY", PUBLIC)
+    monkeypatch.setattr(wireguard_host, "enabled", lambda: host_managed)
+    monkeypatch.setattr("hypermesh_gateway_service.routes.remove_peer", lambda key: False)
+    revoked = GatewayTunnel(
+        tunnel_id=uuid.uuid4(), lease_id=None, status="revoked", endpoint="",
+        server_private_key=None, server_public_key=PUBLIC, peer_public_key=PEER,
+        allowed_ips="10.77.0.2/32", client_address="10.77.0.2/32",
+    )
+    with pytest.raises(RuntimeError, match="could not remove"):
+        apply_allocated_tunnels([revoked])

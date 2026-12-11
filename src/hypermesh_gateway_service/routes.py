@@ -107,7 +107,9 @@ from hypermesh_gateway_service.verbs import (
 )
 from hypermesh_gateway_service.tenants import MARKETPLACE_TENANT_ID
 from hypermesh_gateway_service.tickets import TicketCache
-from hypermesh_gateway_service.wg import apply_gateway, interface_identity_matches, peer_counters, peer_is_up, remove_peer
+from hypermesh_gateway_service.wg import (
+    apply_gateway, interface_identity_matches, peer_counters, peer_is_up, remove_peer, should_apply,
+)
 from hypermesh_gateway_service import wireguard_host
 from hypermesh_ticket import (
     IR_CHAT_PURPOSES,
@@ -351,8 +353,8 @@ def apply_allocated_tunnels(tunnels: list[GatewayTunnel]) -> int:
     for tunnel in tunnels:
         key = tunnel.peer_public_key
         if tunnel.status == "revoked" and key and key not in live and owned(tunnel):
-            if remove_peer(key) is False and host_managed:
-                raise RuntimeError("WireGuard host could not remove a revoked peer")
+            if remove_peer(key) is False and (replica_name() is not None or should_apply()):
+                raise RuntimeError("WireGuard could not remove a revoked peer")
     applied = 0
     seen: set[str] = set()
     for tunnel in tunnels:
