@@ -11,6 +11,7 @@ router = APIRouter()
 SUBPROTOCOL = "wireguard.v1"
 MAX_DATAGRAM = 65507
 MAX_CONNECTIONS = 256
+# These are RFC 1918 and loopback network boundaries, never remote peer destinations.
 PRIVATE_NETWORKS = tuple(
     IPv4Network(cidr) for cidr in ("127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
 )
@@ -84,7 +85,8 @@ async def wireguard_websocket(ws: WebSocket) -> None:
             await ws.accept(subprotocol=SUBPROTOCOL)
             await relay(ws, peer)
     except WebSocketDisconnect:
-        pass
+        # The peer has already closed the transport.
+        return
     except (TimeoutError, OSError):
         await ws.close(code=1011)
     finally:
