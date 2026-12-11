@@ -13,6 +13,7 @@ async def test_idle_replica_requires_recent_plane_sync_and_host_identity(
     app, http_client, monkeypatch, control_plane, tenant_id, path,
 ):
     monkeypatch.setenv("GATEWAY_REPLICA_NAME", "edge-1")
+    monkeypatch.setenv(wireguard_host.SOCKET_ENV, "/run/gateway/fixture.sock")
     monkeypatch.setenv("HYPERMESH_WG_EXPECTED_PUBLIC_KEY", "A" * 43 + "=")
     assert (await http_client.get("/health/live")).json() == {"status": "live"}
     app.state.last_peer_sync = None

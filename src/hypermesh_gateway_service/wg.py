@@ -41,6 +41,22 @@ def should_apply() -> bool:
     return tun_available()
 
 
+def interface_identity_matches(expected: str | None) -> bool:
+    """Sample the configured interface's public identity during assignment refresh."""
+    if not expected:
+        return False
+    try:
+        if wireguard_host.enabled():
+            return wireguard_host.identity(expected) == expected
+        result = subprocess.run(
+            ["wg", "show", WG_IFACE, "public-key"],
+            capture_output=True, text=True, check=True, timeout=3,
+        )
+        return result.stdout.strip() == expected
+    except (OSError, subprocess.SubprocessError, ValueError, RuntimeError):
+        return False
+
+
 def _run(cmd: list[str]) -> None:
     subprocess.run(cmd, check=True, capture_output=True, text=True)
 

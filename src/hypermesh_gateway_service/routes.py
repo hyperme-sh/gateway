@@ -107,7 +107,7 @@ from hypermesh_gateway_service.verbs import (
 )
 from hypermesh_gateway_service.tenants import MARKETPLACE_TENANT_ID
 from hypermesh_gateway_service.tickets import TicketCache
-from hypermesh_gateway_service.wg import apply_gateway, peer_counters, peer_is_up, remove_peer
+from hypermesh_gateway_service.wg import apply_gateway, interface_identity_matches, peer_counters, peer_is_up, remove_peer
 from hypermesh_gateway_service import wireguard_host
 from hypermesh_ticket import (
     IR_CHAT_PURPOSES,
@@ -443,11 +443,9 @@ async def refresh_known_tenants(
         await flush_meter_queue(plane, queue)
     if safety is not None and safety.pending:
         await safety.flush(plane)
-    try:
-        await anyio.to_thread.run_sync(wireguard_host.identity, os.getenv("HYPERMESH_WG_EXPECTED_PUBLIC_KEY"))
-    except (ValueError, RuntimeError):
-        return False
-    return complete
+    return complete and await anyio.to_thread.run_sync(
+        interface_identity_matches, os.getenv("HYPERMESH_WG_EXPECTED_PUBLIC_KEY")
+    )
 
 
 async def _pull_assignments(request: Request, tenant_id: uuid.UUID) -> list[GatewayTunnel]:

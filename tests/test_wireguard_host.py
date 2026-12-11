@@ -96,3 +96,18 @@ def test_message_reader_caps_input_and_preserves_only_one_request():
     connection.recv.side_effect = [b"x" * (wireguard_host.MAX_MESSAGE + 1)]
     with pytest.raises(ValueError, match="Invalid WireGuard host message"):
         wireguard_host.read_message(connection)
+
+
+def test_direct_interface_identity_uses_its_live_wireguard_device(monkeypatch):
+    monkeypatch.delenv(wireguard_host.SOCKET_ENV, raising=False)
+    run = Mock()
+    monkeypatch.setattr(wg.subprocess, "run", run)
+    run.return_value.stdout = PUBLIC + "\n"
+    assert wg.interface_identity_matches(PUBLIC)
+    run.assert_called_once_with(
+        ["wg", "show", wg.WG_IFACE, "public-key"], capture_output=True, text=True, check=True, timeout=3,
+    )
+    run.return_value.stdout = OTHER + "\n"
+    assert not wg.interface_identity_matches(PUBLIC)
+    run.side_effect = OSError()
+    assert not wg.interface_identity_matches(PUBLIC)
