@@ -96,3 +96,48 @@ def test_message_reader_caps_input_and_preserves_only_one_request():
     connection.recv.side_effect = [b"x" * (wireguard_host.MAX_MESSAGE + 1)]
     with pytest.raises(ValueError, match="Invalid WireGuard host message"):
         wireguard_host.read_message(connection)
+
+
+def test_direct_interface_identity_uses_its_live_wireguard_device(monkeypatch):
+    monkeypatch.delenv(wireguard_host.SOCKET_ENV, raising=False)
+    run = Mock()
+    monkeypatch.setattr(wg.subprocess, "run", run)
+    run.return_value.stdout = PUBLIC + "\n"
+    assert wg.interface_identity_matches(PUBLIC)
+    run.assert_called_once_with(
+        ["wg", "show", wg.WG_IFACE, "public-key"], capture_output=True, text=True, check=True, timeout=3,
+    )
+    run.return_value.stdout = OTHER + "\n"
+    assert not wg.interface_identity_matches(PUBLIC)
+    run.side_effect = OSError()
+    assert not wg.interface_identity_matches(PUBLIC)
+
+@pytest.mark.parametrize("host_managed", [False, True])
+def test_revoked_peer_removal_failure_cannot_qualify_a_replica(monkeypatch, host_managed):
+    monkeypatch.setenv("GATEWAY_REPLICA_NAME", "edge-1")
+    monkeypatch.setenv("HYPERMESH_WG_EXPECTED_PUBLIC_KEY", PUBLIC)
+    monkeypatch.setattr(wireguard_host, "enabled", lambda: host_managed)
+    monkeypatch.setattr("hypermesh_gateway_service.routes.remove_peer", lambda key: False)
+    revoked = GatewayTunnel(
+        tunnel_id=uuid.uuid4(), lease_id=None, status="revoked", endpoint="",
+        server_private_key=None, server_public_key=PUBLIC, peer_public_key=PEER,
+        allowed_ips="10.77.0.2/32", client_address="10.77.0.2/32",
+    )
+    with pytest.raises(RuntimeError, match="could not remove"):
+        apply_allocated_tunnels([revoked])
+
+
+@pytest.mark.parametrize("interfaces, removed", [
+    ([(1, "lo")], True),
+    ([(1, "lo"), (2, wg.WG_IFACE)], False),
+    (OSError("unavailable"), False),
+])
+def test_direct_revocation_before_interface_creation(monkeypatch, interfaces, removed):
+    monkeypatch.delenv(wireguard_host.SOCKET_ENV, raising=False)
+    monkeypatch.setattr(wg, "should_apply", lambda: True)
+    monkeypatch.setattr(wg, "_applied_host_peers", {PEER})
+    monkeypatch.setattr(wg, "_run", Mock(side_effect=wg.subprocess.CalledProcessError(1, "wg")))
+    devices = Mock(side_effect=interfaces) if isinstance(interfaces, OSError) else Mock(return_value=interfaces)
+    monkeypatch.setattr(wg.socket, "if_nameindex", devices)
+    assert wg.remove_peer(PEER) is removed
+    assert (PEER in wg._applied_host_peers) is not removed

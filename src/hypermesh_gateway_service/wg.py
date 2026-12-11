@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import logging
 import os
+import socket
 import subprocess
 import tempfile
 import time
@@ -39,6 +40,22 @@ def should_apply() -> bool:
     if os.environ.get("HYPERMESH_WG_APPLY", "1") in {"0", "false", "no"}:
         return False
     return tun_available()
+
+
+def interface_identity_matches(expected: str | None) -> bool:
+    """Sample the configured interface's public identity during assignment refresh."""
+    if not expected:
+        return False
+    try:
+        if wireguard_host.enabled():
+            return wireguard_host.identity(expected) == expected
+        result = subprocess.run(
+            ["wg", "show", WG_IFACE, "public-key"],
+            capture_output=True, text=True, check=True, timeout=3,
+        )
+        return result.stdout.strip() == expected
+    except (OSError, subprocess.SubprocessError, ValueError, RuntimeError):
+        return False
 
 
 def _run(cmd: list[str]) -> None:
@@ -135,22 +152,32 @@ def _ensure_address() -> None:
         logger.info("wireguard address already present on %s", WG_IFACE)
 
 
-def remove_peer(peer_public_key: str) -> None:
+def remove_peer(peer_public_key: str) -> bool:
     """Host-level teardown only. Do not call on lease_start or lease_stop."""
 
     if not should_apply() or not peer_public_key:
-        return
+        return False
     if wireguard_host.enabled():
         try:
             wireguard_host.request("remove", peer=peer_public_key)
         except RuntimeError:
             logger.warning("WireGuard host peer removal refused")
-        return
+            return False
+        return True
     try:
         _run(["wg", "set", WG_IFACE, "peer", peer_public_key, "remove"])
-        _applied_host_peers.discard(peer_public_key)
-    except (FileNotFoundError, subprocess.CalledProcessError):
-        logger.info("wireguard peer remove skipped")
+    except FileNotFoundError:
+        return False
+    except subprocess.CalledProcessError:
+        # A direct replica can receive revocations before its first allocation
+        # creates the interface. A missing interface contains no revoked peers.
+        try:
+            if any(name == WG_IFACE for _, name in socket.if_nameindex()):
+                return False
+        except OSError:
+            return False
+    _applied_host_peers.discard(peer_public_key)
+    return True
 
 
 def peer_handshake_epoch(peer_public_key: str) -> int | None:
