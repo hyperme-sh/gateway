@@ -50,15 +50,6 @@ jobs:
           printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           az acr login --name acrfybercg47 --expose-token --query accessToken -o tsv |
             docker login acrfybercg47.azurecr.io --username 00000000-0000-0000-0000-000000000000 --password-stdin
-          published="$GHCR_IMAGE:$VERSION_TAG"
-          if existing=$(docker buildx imagetools inspect "$published" --format '{{.Manifest.Digest}}' 2>"$DOCKER_CONFIG/version.err"); then
-            IMAGE_DIGEST="$existing"
-          else
-            case "$(<"$DOCKER_CONFIG/version.err")" in
-              "ERROR: $published: not found"|"$published: not found"|"no such manifest: $published"|"manifest unknown") ;;
-              *) cat "$DOCKER_CONFIG/version.err" >&2; exit 1 ;;
-            esac
-          fi
           [[ "$IMAGE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
           docker pull --platform linux/amd64 "$GHCR_IMAGE@$IMAGE_DIGEST"
           revision=$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$GHCR_IMAGE@$IMAGE_DIGEST")
