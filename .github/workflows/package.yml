@@ -13,7 +13,7 @@ jobs:
   tag:
     needs: package
     if: github.event_name == 'push' && github.repository == 'hyperme-sh/gateway'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted", "linux", "x64", "debrunner"]') || 'ubuntu-24.04' }}
     permissions:
       contents: write
     outputs:
@@ -98,7 +98,7 @@ jobs:
   dispatch:
     needs: [tag, mirror]
     if: needs.mirror.outputs.advanced == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted", "linux", "x64", "debrunner"]') || 'ubuntu-24.04' }}
     steps:
       - name: Notify Infra of the TEST publication
         env:

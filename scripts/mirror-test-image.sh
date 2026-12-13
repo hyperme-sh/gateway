@@ -40,10 +40,12 @@ ensure_version() {
 ensure_version "$source_ref:$version"
 ensure_version "$target_ref:$version"
 # An older workflow rerun must not make TEST move backwards.
-git fetch --no-tags origin main
-if [[ "${GITHUB_RUN_ATTEMPT:-1}" != 1 && "$(git rev-parse FETCH_HEAD)" != "$GITHUB_SHA" ]]; then
-  echo "Verified $version. A newer main revision owns latest." >> "$GITHUB_STEP_SUMMARY"
-  exit 0
+if [[ "${GITHUB_RUN_ATTEMPT:-1}" != 1 ]]; then
+  current=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+  if [[ "$current" != "$GITHUB_SHA" ]]; then
+    echo "Verified $version. A newer main revision owns latest." >> "$GITHUB_STEP_SUMMARY"
+    exit 0
+  fi
 fi
 copy "$target_ref:latest"
 copy "$source_ref:latest"

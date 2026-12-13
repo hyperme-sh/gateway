@@ -17,7 +17,7 @@ jobs:
     outputs:
       advanced: ${{ steps.mirror.outputs.advanced }}
     if: github.repository == 'hyperme-sh/gateway' && github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted", "linux", "x64", "debrunner"]') || 'ubuntu-24.04' }}
     timeout-minutes: 25
     permissions:
       contents: read
@@ -28,7 +28,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Scope Azure CLI configuration to this run
-        run: echo "AZURE_CONFIG_DIR=$RUNNER_TEMP/gateway-acr" >> "$GITHUB_ENV"
+        run: echo "AZURE_CONFIG_DIR=$(mktemp -d "$RUNNER_TEMP/gateway-acr.XXXXXX")" >> "$GITHUB_ENV"
       - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906
         with:
           client-id: ${{ vars.GATEWAY_PROD_PUBLISHER_CLIENT_ID }}
@@ -64,3 +64,6 @@ jobs:
           revision=$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$GHCR_IMAGE@$IMAGE_DIGEST")
           [[ "$revision" == "$GITHUB_SHA" ]]
           bash scripts/mirror-test-image.sh
+      - name: Remove job-local Azure configuration
+        if: always() && env.AZURE_CONFIG_DIR != ''
+        run: rm -rf -- "$AZURE_CONFIG_DIR"
