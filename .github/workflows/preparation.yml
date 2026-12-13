@@ -14,10 +14,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Check stable publication digest contract without credentials
-        run: python3 -m unittest discover -s scripts -p test_stable_publisher.py -v
-      - name: Check owner image qualification records
-        run: python3 -m unittest discover -s scripts -p test_runtime_publication_source.py -v
+      - name: Check semver mirror and allocation contracts
+        run: python3 scripts/test-azure-runtime.py
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
         with:
           version: '0.11.26'
