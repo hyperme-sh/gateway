@@ -5,7 +5,28 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: gateway-test-publication-${{ github.event_name }}
+  cancel-in-progress: false
+  queue: max
 jobs:
+  tag:
+    needs: package
+    if: github.event_name == 'push' && github.repository == 'hyperme-sh/gateway'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+      - id: tag
+        run: |
+          set -euo pipefail
+          version=$(python3 scripts/allocate-test-tag.py)
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
   package:
     if: github.ref == 'refs/heads/main'
     runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted", "linux", "x64", "debrunner"]') || 'ubuntu-24.04' }}
@@ -64,51 +85,34 @@ jobs:
         with:
           cache-key: ${{ needs.package.outputs.cache-key }}
           archive-sha256: ${{ needs.package.outputs.archive-sha256 }}
-  evidence:
-    name: Qualified OCI ${{ needs.publish.outputs.digest }}
-    needs: publish
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    concurrency:
-      group: qualified-test-channel
-      cancel-in-progress: false
-      queue: max
+  mirror:
+    needs: [tag, publish]
     permissions:
       contents: read
       packages: write
-    runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted", "linux", "x64", "debrunner"]') || 'ubuntu-24.04' }}
+      id-token: write
+    uses: ./.github/workflows/publish-azure-runtime.yml
+    with:
+      version: ${{ needs.tag.outputs.version }}
+      digest: ${{ needs.publish.outputs.digest }}
+  dispatch:
+    needs: [tag, mirror]
+    if: needs.mirror.outputs.advanced == 'true'
+    runs-on: ubuntu-24.04
     steps:
-      - name: Verify qualified manifest identity
+      - name: Notify Infra of the TEST publication
         env:
-          DIGEST: ${{ needs.publish.outputs.digest }}
-        run: '[[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]'
-
-      - name: Publish the qualified manifest on the moving TEST channel
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          DIGEST: ${{ needs.publish.outputs.digest }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          GH_TOKEN: ${{ secrets.INFRA_TEST_DISPATCH_TOKEN }}
+          VERSION_TAG: ${{ needs.tag.outputs.version }}
         run: |
           set -euo pipefail
-          current=$(gh api "repos/$GITHUB_REPOSITORY/commits/$DEFAULT_BRANCH" --jq .sha)
-          if [[ "$GITHUB_SHA" != "$current" ]]; then
-            echo "Superseded by $current" >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          repo="ghcr.io/hyperme-sh/hypermesh-gateway/runtime"
-          export DOCKER_CONFIG=$(mktemp -d "$RUNNER_TEMP/test-channel.XXXXXX")
-          trap 'rm -rf -- "$DOCKER_CONFIG"' EXIT
-          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker buildx imagetools create --prefer-index=false --tag "$repo:test" "$repo@$DIGEST"
-          actual=$(docker buildx imagetools inspect "$repo:test" --format '{{.Manifest.Digest}}')
-          test "$actual" = "$DIGEST"
-          docker pull --quiet --platform linux/amd64 "$repo@$actual"
-          revision=$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$repo@$actual")
-          test "$revision" = "$GITHUB_SHA"
-          echo "$repo:test -> $actual ($GITHUB_SHA)" >> "$GITHUB_STEP_SUMMARY"
-
+          : "${GH_TOKEN:?Configure the Infra TEST repository dispatch credential}"
+          gh api --method POST repos/FyberLabs/infra/dispatches \
+            -f event_type=service-tag-published \
+            -f "client_payload[repo]=$GITHUB_REPOSITORY" \
+            -f "client_payload[tag]=$VERSION_TAG"
   remove-transfer:
-    needs: [package, evidence]
+    needs: [package, mirror]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted", "linux", "x64", "debrunner"]') || 'ubuntu-24.04' }}
     permissions:

@@ -281,7 +281,9 @@ Package qualification, the runtime image, and stable tags are described in [Rele
 
 ## Release and versioning
 
-Gateway publishes stable runtime images under `vMAJOR.MINOR.PATCH` tags from the exact image qualified in its main package workflow. Day-to-day pushes update TEST. See [Releasing](docs/releasing.md) for publication and [Release compatibility](docs/release-policy.md) for the consumer contract.
+Every main push publishes the next patch in Gateway's frozen release line to
+the TEST channel. See [Releasing](docs/releasing.md) for publication and
+[Release compatibility](docs/release-policy.md) for the consumer contract.
 
 ## License
 
