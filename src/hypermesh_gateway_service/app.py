@@ -45,6 +45,7 @@ from hypermesh_gateway_service.routes import (
     router as hmg_router,
     seed_watched_tenants,
 )
+from hypermesh_gateway_service.shared_sessions import SharedSession
 from hypermesh_gateway_service.verbs import RouterVerbStore
 from hypermesh_gateway_service.verbs import openai_router as verb_openai_router
 from hypermesh_gateway_service.verbs import router as verb_router
@@ -240,6 +241,7 @@ def create_app(
     app.add_middleware(BodyLimitMiddleware)
 
     app.state.verb_store = RouterVerbStore()
+    app.state.shared_session_factory = SharedSession
     app.include_router(health_router, prefix="/api/v1")
     app.include_router(version_router)
     app.include_router(wireguard_router)
