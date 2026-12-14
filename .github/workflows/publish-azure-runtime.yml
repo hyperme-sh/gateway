@@ -1,9 +1,6 @@
 name: Mirror the Gateway TEST runtime
 on:
   workflow_call:
-    outputs:
-      advanced:
-        value: ${{ jobs.publish.outputs.advanced }}
     inputs:
       version:
         required: true
@@ -14,8 +11,6 @@ on:
 permissions: {}
 jobs:
   publish:
-    outputs:
-      advanced: ${{ steps.mirror.outputs.advanced }}
     if: github.repository == 'hyperme-sh/gateway' && github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted", "linux", "x64", "debrunner"]') || 'ubuntu-24.04' }}
     timeout-minutes: 25
@@ -35,7 +30,6 @@ jobs:
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           allow-no-subscriptions: true
       - name: Publish the semver images and verify both registry manifests
-        id: mirror
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION_TAG: ${{ inputs.version }}

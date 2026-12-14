@@ -12,15 +12,15 @@ PUBLISH = (ROOT / '.github/workflows/publish-azure-runtime.yml').read_text()
 
 
 class AzureRuntimeContract(unittest.TestCase):
-    def test_publication_runs_only_for_main_push_and_mirrors_before_dispatch(self):
+    def test_publication_runs_only_for_main_push_and_leaves_deploy_to_infra(self):
         trigger = WORKFLOW.split("permissions:", 1)[0]
         self.assertIn("branches: [main]", trigger)
         self.assertNotIn("tags:", trigger)
         self.assertNotIn("workflow_run:", trigger)
         self.assertIn("queue: max", WORKFLOW)
         self.assertIn("needs: [tag, publish]", WORKFLOW)
-        self.assertIn("needs: [tag, mirror]", WORKFLOW)
-        self.assertIn("event_type=service-tag-published", WORKFLOW)
+        self.assertNotIn("INFRA_TEST_DISPATCH_TOKEN", WORKFLOW + PUBLISH)
+        self.assertNotIn("service-tag-published", WORKFLOW + PUBLISH)
         self.assertIn("scripts/mirror-test-image.sh", PUBLISH)
         self.assertNotIn("gh release", WORKFLOW + PUBLISH)
 
