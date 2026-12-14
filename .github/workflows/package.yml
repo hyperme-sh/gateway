@@ -95,22 +95,6 @@ jobs:
     with:
       version: ${{ needs.tag.outputs.version }}
       digest: ${{ needs.publish.outputs.digest }}
-  dispatch:
-    needs: [tag, mirror]
-    if: needs.mirror.outputs.advanced == 'true'
-    runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted", "linux", "x64", "debrunner"]') || 'ubuntu-24.04' }}
-    steps:
-      - name: Notify Infra of the TEST publication
-        env:
-          GH_TOKEN: ${{ secrets.INFRA_TEST_DISPATCH_TOKEN }}
-          VERSION_TAG: ${{ needs.tag.outputs.version }}
-        run: |
-          set -euo pipefail
-          : "${GH_TOKEN:?Configure the Infra TEST repository dispatch credential}"
-          gh api --method POST repos/FyberLabs/infra/dispatches \
-            -f event_type=service-tag-published \
-            -f "client_payload[repo]=$GITHUB_REPOSITORY" \
-            -f "client_payload[tag]=$VERSION_TAG"
   remove-transfer:
     needs: [package, mirror]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
