@@ -287,3 +287,29 @@ async def test_stalled_index_waiters_share_timeout_cooldown(monkeypatch):
     with pytest.raises(DoorError):
         await _tenant_from_api_key(request, 'pk_test.retry-after-timeout', ir=False)
     assert calls == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ir", [False, True])
+async def test_rate_limit_precedes_peer_lookup(http_client, app, tenant_id, tenant_headers, monkeypatch, ir):
+    from unittest.mock import AsyncMock
+
+    from starlette.responses import Response
+
+    from hypermesh_gateway_service.quota import ChatQuota
+
+    lease = uuid.uuid4()
+    app.state.ticket_cache.put(tenant_id, _signed_ticket(lease, purpose="ir" if ir else "renter"))
+    app.state.ticket_cache.accept_ir_keys(tenant_id, TEST_IR_FINGERPRINTS)
+    app.state.chat_quota = ChatQuota(rate_limit=1, window_s=60)
+    relay = AsyncMock(return_value=Response(status_code=200))
+    monkeypatch.setattr("hypermesh_gateway_service.routes.relay_to_owner", relay)
+    path = "/v1/ir/chat/completions" if ir else "/v1/chat/completions"
+    headers = (_ir if ir else _renter)(tenant_headers)
+    body = {"lease_id": str(lease), "messages": [{"role": "user", "content": "Summarize these incident logs."}]}
+
+    assert (await http_client.post(path, headers=headers, json=body)).status_code == 200
+    refused = await http_client.post(path, headers=headers, json=body)
+    assert refused.status_code == 429
+    assert refused.json()["detail"] == "rate limited"
+    relay.assert_awaited_once()
