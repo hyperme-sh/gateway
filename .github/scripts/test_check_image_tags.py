@@ -15,6 +15,19 @@ def matching_lines(selector, text):
 
 
 class ImageSelectorTests(unittest.TestCase):
+    def test_verified_uv_pin_is_only_allowed_for_copy(self):
+        uv = CHECKER["UV_COPY_SOURCE"]
+        lines = [
+            f"COPY --from={uv} /uv /usr/local/bin/uv",
+            f"FROM {uv}",
+            f"COPY --from={uv.split('@')[0]}@{DIGEST} /uv /bin/uv",
+            f"COPY --from={uv.replace('0.13.17', '0.11.26')} /uv /bin/uv",
+            f"COPY --from={uv.replace('astral-sh', 'hyperme-sh')} /uv /bin/uv",
+            f"ADD --from={uv} /uv /bin/uv",
+        ]
+        self.assertEqual(matching_lines("docker_selectors", "\n".join(lines)), [2, 3, 4, 5, 6])
+        self.assertEqual(matching_lines("yaml_selectors", f"image: {uv}"), [1])
+
     def test_dockerfile_selectors(self):
         lines = [
             "FROM python:3.13-slim-bookworm AS build",

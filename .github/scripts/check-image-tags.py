@@ -8,6 +8,10 @@ import sys
 
 
 DIGEST = re.compile(r"(?:@sha256:|(?<![\w:])sha256:[a-f0-9]{64}\b)", re.IGNORECASE)
+UV_COPY_SOURCE = (
+    "ghcr.io/astral-sh/uv:0.13.17@"
+    "sha256:8378047194bd6f361220fb1a9af9cebb3f348ae967f2c7d5997d47fc3dd64fe9"
+)
 DOCKER_FROM = re.compile(r"^FROM\s+(?:--\S+\s+)*(\S+)", re.IGNORECASE)
 DOCKER_TRANSFER = re.compile(r"^(?:COPY|ADD)\s+(?:--\S+\s+)*?--from(?:=|\s+)([^\s]+)", re.IGNORECASE)
 DOCKER_RUN = re.compile(r"^RUN\s+((?:--\S+\s+)+)", re.IGNORECASE)
@@ -36,6 +40,8 @@ def docker_instructions(lines):
 
 def docker_image_operands(instruction):
     if source := DOCKER_FROM.match(instruction) or DOCKER_TRANSFER.match(instruction):
+        if instruction[:4].upper() == "COPY" and source[1] == UV_COPY_SOURCE:
+            return
         yield source[1]
     elif run := DOCKER_RUN.match(instruction):
         for flag in run[1].split():
