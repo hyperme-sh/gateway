@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from hypermesh_gateway_service.route_resolve import key_scope_allows
+from hypermesh_gateway_service.peer_routing import relay_to_owner, replica_name, report_handshakes
 
 import asyncio
 
@@ -106,7 +107,9 @@ from hypermesh_gateway_service.verbs import (
 )
 from hypermesh_gateway_service.tenants import MARKETPLACE_TENANT_ID
 from hypermesh_gateway_service.tickets import TicketCache
-from hypermesh_gateway_service.wg import apply_gateway, peer_counters, peer_is_up, remove_peer
+from hypermesh_gateway_service.wg import (
+    apply_gateway, interface_identity_matches, peer_counters, peer_is_up, remove_peer, should_apply,
+)
 from hypermesh_gateway_service import wireguard_host
 from hypermesh_ticket import (
     IR_CHAT_PURPOSES,
@@ -350,7 +353,8 @@ def apply_allocated_tunnels(tunnels: list[GatewayTunnel]) -> int:
     for tunnel in tunnels:
         key = tunnel.peer_public_key
         if tunnel.status == "revoked" and key and key not in live and owned(tunnel):
-            remove_peer(key)
+            if remove_peer(key) is False and (replica_name() is not None or should_apply()):
+                raise RuntimeError("WireGuard could not remove a revoked peer")
     applied = 0
     seen: set[str] = set()
     for tunnel in tunnels:
@@ -397,7 +401,7 @@ async def refresh_known_tenants(
     cache: TicketCache,
     queue: MeterQueue | None = None,
     safety: SafetyRecorder | None = None,
-) -> None:
+) -> bool:
     """Background hop. Pull tickets, then apply pending allocated host peers.
 
     Chat still uses the cache if spanopticon is quiet. Apply is add-once
@@ -405,6 +409,7 @@ async def refresh_known_tenants(
     A quiet plane still retries queued usage and safety records on this hop.
     """
 
+    complete = True
     list_index = getattr(plane, "list_key_index", None)
     if list_index is not None:
         try:
@@ -413,28 +418,36 @@ async def refresh_known_tenants(
                 (entry.tenant_id, entry.fingerprint, entry.kind) for entry in entries
             )
         except Exception:
+            complete = False
             logger.info("key index refresh skipped")
     for tenant_id in cache.known_tenants():
         try:
             tunnels = await refresh_assignments(plane, cache, tenant_id)
-            applied = apply_allocated_tunnels(tunnels)
+            applied = await anyio.to_thread.run_sync(apply_allocated_tunnels, tunnels)
+            await report_handshakes(plane, tenant_id, tunnels)
             allocated = {
                 tunnel.peer_public_key
                 for tunnel in tunnels
                 if tunnel.status == "allocated" and tunnel.peer_public_key
+                and (not wireguard_host.enabled() or tunnel.server_public_key == os.getenv("HYPERMESH_WG_EXPECTED_PUBLIC_KEY"))
             }
             if applied != len(allocated):
+                complete = False
                 logger.warning(
                     "wireguard assignment reconciliation incomplete allocated_peers=%d applied_peers=%d",
                     len(allocated),
                     applied,
                 )
         except Exception:
+            complete = False
             logger.info("assignment refresh skipped")
     if queue is not None:
         await flush_meter_queue(plane, queue)
     if safety is not None and safety.pending:
         await safety.flush(plane)
+    return complete and await anyio.to_thread.run_sync(
+        interface_identity_matches, os.getenv("HYPERMESH_WG_EXPECTED_PUBLIC_KEY")
+    )
 
 
 async def _pull_assignments(request: Request, tenant_id: uuid.UUID) -> list[GatewayTunnel]:
@@ -854,6 +867,29 @@ async def key_scope_capabilities():
     return {'api_key_scope_version':1,'require_key_scope':os.environ.get('HYPERMESH_REQUIRE_KEY_SCOPE')=='1'}
 
 
+@router.get("/peer-sync-health", include_in_schema=False)
+async def peer_sync_health(request: Request) -> dict[str, str]:
+    """Host readiness, including the retained interface even on an idle node."""
+    last_sync = getattr(request.app.state, "last_peer_sync", None)
+    if last_sync is None or time.monotonic() - last_sync > request.app.state.peer_sync_max_age:
+        raise HTTPException(status_code=503, detail="Peer sync unavailable")
+    return {"status": "ready"}
+
+
+@openai_router.get("/health/live", include_in_schema=False)
+async def liveness() -> dict[str, str]:
+    return {"status": "live"}
+
+
+@openai_router.get("/health/ready", include_in_schema=False)
+async def readiness(request: Request) -> dict[str, str]:
+    if replica_name() is not None:
+        return await peer_sync_health(request)
+    if getattr(request.app.state, "ticket_cache", None) is None:
+        raise HTTPException(status_code=503, detail="Gateway starting")
+    return {"status": "ready"}
+
+
 @router.get("/ready")
 async def ready(request: Request) -> dict[str, str]:
     """Process health. Does not probe hosts and does not depend on a lease."""
@@ -989,6 +1025,7 @@ async def _chat(request: Request, body: ChatCompletionRequest) -> StreamingRespo
             tenant_id,
             lease_id,
             peer_up=peer_up,
+            require_peer=replica_name() is None,
         )
         require_renter_chat_purpose(claims)
     except TicketNotReady as exc:
@@ -998,6 +1035,11 @@ async def _chat(request: Request, body: ChatCompletionRequest) -> StreamingRespo
         raise instance_not_ready(reason) from exc
     _bind_renter_to_ticket(request, grant, claims, tenant_id, cache)
     _require_supported_meter(cached)
+    relayed = await relay_to_owner(request, _control(request), tenant_id, cached, ir=False)
+    if relayed is not None:
+        return relayed
+    if not peer_up:
+        raise instance_not_ready("peer_down")
     _require_door_capacity(request, lease_id)
     await _gate_router_run(request, tenant_id, lease_id)
     body = _router_body(request, grant, tenant_id, body)
@@ -1220,6 +1262,7 @@ async def _ir_chat(request: Request, body: ChatCompletionRequest):
             tenant_id,
             lease_id,
             peer_up=peer_up,
+            require_peer=replica_name() is None,
         )
         require_ir_chat_purpose(claims)
     except TicketNotReady as exc:
@@ -1229,6 +1272,11 @@ async def _ir_chat(request: Request, body: ChatCompletionRequest):
         raise instance_not_ready(reason) from exc
     _bind_auditor_to_ticket(request, grant, claims, tenant_id, cache)
     _require_supported_meter(cached)
+    relayed = await relay_to_owner(request, _control(request), tenant_id, cached, ir=True)
+    if relayed is not None:
+        return relayed
+    if not peer_up:
+        raise instance_not_ready("peer_down")
     _require_door_capacity(request, lease_id)
     await _gate_router_run(request, tenant_id, lease_id)
     body = _router_body(request, grant, tenant_id, body)
