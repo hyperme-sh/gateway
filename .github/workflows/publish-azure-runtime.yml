@@ -35,15 +35,18 @@ jobs:
           VERSION_TAG: ${{ inputs.version }}
           IMAGE_DIGEST: ${{ inputs.digest }}
           GHCR_IMAGE: ghcr.io/hyperme-sh/hypermesh-gateway/runtime
-          ACR_IMAGE: acrfybercg47.azurecr.io/hypermesh-gateway
+          ACR_NAME: ${{ vars.ACR_NAME }}
         run: |
           set -euo pipefail
+          : "${ACR_NAME:?}"
+          [[ "$ACR_NAME" =~ ^[a-z0-9]{5,50}$ ]]
+          export ACR_IMAGE="${ACR_NAME}.azurecr.io/hypermesh-gateway"
           export DOCKER_CONFIG
           DOCKER_CONFIG=$(mktemp -d "$RUNNER_TEMP/gateway-docker.XXXXXX")
           trap 'rm -rf -- "$DOCKER_CONFIG"' EXIT
           printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          az acr login --name acrfybercg47 --expose-token --query accessToken -o tsv |
-            docker login acrfybercg47.azurecr.io --username 00000000-0000-0000-0000-000000000000 --password-stdin
+          az acr login --name "$ACR_NAME" --expose-token --query accessToken -o tsv |
+            docker login "${ACR_NAME}.azurecr.io" --username 00000000-0000-0000-0000-000000000000 --password-stdin
           [[ "$IMAGE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
           docker pull --platform linux/amd64 "$GHCR_IMAGE@$IMAGE_DIGEST"
           revision=$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$GHCR_IMAGE@$IMAGE_DIGEST")

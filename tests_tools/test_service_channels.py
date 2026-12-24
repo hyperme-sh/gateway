@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'scripts'))
@@ -11,10 +12,15 @@ from render_service_channel import render
 from service_channels import reference
 
 VECTORS = json.loads((ROOT/'tests_tools/service-reference-vectors.json').read_text())
-GATEWAY = 'acrfybercg47.azurecr.io/hypermesh-gateway'
+GATEWAY = 'fixtureacr.azurecr.io/hypermesh-gateway'
 
 
+@patch.dict("os.environ", ACR_NAME="fixtureacr")
 class ServiceChannelTests(unittest.TestCase):
+    def test_missing_registry(self):
+        with patch.dict("os.environ", ACR_NAME=""), self.assertRaisesRegex(ValueError, "ACR_NAME"):
+            render(b'{}', json.dumps({'hypermesh-gateway': GATEWAY}))
+
     def test_shared_vectors(self):
         for image in VECTORS['accepted']:
             self.assertEqual(reference(image, VECTORS['repository']), image)

@@ -12,6 +12,11 @@ PUBLISH = (ROOT / '.github/workflows/publish-azure-runtime.yml').read_text()
 
 
 class AzureRuntimeContract(unittest.TestCase):
+    def test_registry_is_required(self):
+        workflow = PUBLISH
+        self.assertIn('ACR_NAME: ${{ vars.ACR_NAME }}', workflow)
+        self.assertIn(': "${ACR_NAME:?}"', workflow)
+
     def test_publication_runs_only_for_main_push_and_leaves_deploy_to_infra(self):
         trigger = WORKFLOW.split("permissions:", 1)[0]
         self.assertIn("branches: [main]", trigger)
