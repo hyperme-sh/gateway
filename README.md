@@ -317,7 +317,7 @@ Credentials, tenant assignments, private URLs, WireGuard capabilities and ports
 remain in the deployment-owned base configuration. Supply the generated asset
 for the environment in place of the example. The repository policy is trusted
 configuration, separate from that asset. The Gateway overlay selects an explicit
-tag from `acrfybercg47.azurecr.io/hypermesh-gateway`. Missing or malformed
+tag from `${ACR_NAME}.azurecr.io/hypermesh-gateway`. Set `ACR_NAME` to the registry name before rendering and replace `fixtureacr` in the example files. Missing or malformed
 settings fail before output is written.
 
 A complete shared asset may include independently updated plane and payment

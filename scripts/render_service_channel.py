@@ -1,17 +1,21 @@
 """Render the gateway image overlay from a validated shared channel asset."""
 import argparse
 import json
+import os
+import re
 from pathlib import Path
 
 from service_channels import ASSET, document, validate
 
 SERVICE = 'hypermesh-gateway'
-APPROVED_REPOSITORY = 'acrfybercg47.azurecr.io/hypermesh-gateway'
 
 
 def render(raw, repositories):
     policy = document(repositories)
-    if not isinstance(policy, dict) or policy.get(SERVICE) != APPROVED_REPOSITORY:
+    registry = os.environ.get('ACR_NAME', '')
+    if not re.fullmatch('[a-z0-9]{5,50}', registry):
+        raise ValueError('ACR_NAME must be a registry name')
+    if not isinstance(policy, dict) or policy.get(SERVICE) != f'{registry}.azurecr.io/{SERVICE}':
         raise ValueError('Gateway repository policy is missing or unsupported')
     channels = validate({ASSET: raw}, repositories)
     # An overlay changes only the owned image and refresh policy. Environment,
