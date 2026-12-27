@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -23,6 +24,32 @@ class KeyIndexEntry:
     fingerprint: str
     tenant_id: uuid.UUID
     kind: str = "renter"
+
+def startup_key_entries(body, tenant_id=None):
+    """Discover a tenant only. Validation supplies the authoritative organization."""
+    flags = ("HYPERMESH_STARTUP_SCOPED_KEYS", "HYPERMESH_REQUIRE_KEY_VALIDATE",
+             "HYPERMESH_REQUIRE_KEY_SCOPE")
+    if any(os.environ.get(flag) != "1" for flag in flags):
+        return []
+    rows = body.get("organization_keys")
+    if not isinstance(rows, list):
+        return []
+    entries = []
+    for row in rows:
+        if not isinstance(row, dict) or row.get("kind") not in ("renter", "ir"):
+            continue
+        try:
+            tenant = uuid.UUID(str(row["tenant_id"]))
+            organization = uuid.UUID(str(row["organization_id"]))
+        except (ValueError, KeyError):
+            continue
+        if not organization.int or not tenant.int or (tenant_id is not None and tenant != tenant_id):
+            continue
+        fingerprint = row.get("fingerprint")
+        if isinstance(fingerprint, str) and re.fullmatch("[0-9a-f]{64}", fingerprint):
+            entries.append(KeyIndexEntry(fingerprint, tenant, row["kind"]))
+    return entries
+
 
 INSTANCE_NOT_READY = "instance not ready"
 
@@ -279,6 +306,9 @@ class HttpControlPlane:
             for item in body.get("ir_key_fingerprints") or []
             if str(item).strip()
         ]
+        for entry in startup_key_entries(body, tenant_id):
+            target = ir_fingerprints if entry.kind == "ir" else fingerprints
+            target.append(entry.fingerprint)
         revoked_keys = [
             str(item).strip().lower()
             for item in body.get("revoked_key_fingerprints") or []
@@ -315,7 +345,7 @@ class HttpControlPlane:
         rows = body.get("keys") if isinstance(body, dict) else None
         if not isinstance(rows, list):
             return []
-        out: list[KeyIndexEntry] = []
+        out: list[KeyIndexEntry] = startup_key_entries(body)
         for row in rows:
             if not isinstance(row, dict):
                 continue

@@ -1,0 +1,55 @@
+from unittest.mock import AsyncMock
+from uuid import uuid4
+
+import httpx
+import pytest
+
+from hypermesh_gateway_service.control_plane import HttpControlPlane, startup_key_entries
+from hypermesh_gateway_service.tickets import TicketCache
+
+
+FLAGS = ("HYPERMESH_STARTUP_SCOPED_KEYS", "HYPERMESH_REQUIRE_KEY_VALIDATE",
+         "HYPERMESH_REQUIRE_KEY_SCOPE")
+
+
+def entry():
+    return dict(tenant_id=str(uuid4()), organization_id=str(uuid4()),
+                fingerprint="a"*64, kind="renter")
+
+
+@pytest.mark.parametrize("disabled", FLAGS)
+def test_no_discovery_without_all_guards(monkeypatch, disabled):
+    for flag in FLAGS:
+        monkeypatch.setenv(flag, "1")
+    monkeypatch.delenv(disabled)
+    assert startup_key_entries({"organization_keys":[entry()]}) == []
+
+
+async def test_scoped_discovery_does_not_supply_validation(monkeypatch):
+    from controlplane_api.config import settings
+
+    for flag in FLAGS:
+        monkeypatch.setenv(flag, "1")
+    monkeypatch.setattr(settings, "hypermesh_internal_token", "fixture")
+    tenant = uuid4()
+    own = dict(entry(), tenant_id=str(tenant))
+    foreign = dict(entry(), fingerprint="b"*64)
+    body = {"keys": [], "key_fingerprints": ["legacy"], "organization_keys": [
+        own, foreign, dict(own, organization_id=None), dict(own, kind="other"),
+        dict(own, fingerprint="invalid"), None,
+    ]}
+    response = httpx.Response(200, json=body, request=httpx.Request("GET", "https://plane.invalid"))
+    monkeypatch.setattr(httpx.AsyncClient, "get", AsyncMock(return_value=response))
+    client = HttpControlPlane("https://plane.invalid", "fixture")
+    index = await client.list_key_index()
+    assert [item.fingerprint for item in index] == ["a"*64, "b"*64]
+    pull = await client.list_tickets(tenant)
+    assert pull.key_fingerprints == ["legacy", "a"*64]
+    cache = TicketCache()
+    cache.replace_from_pull(tenant, pull)
+    assert cache.tenant_for_fingerprint("a"*64) == tenant
+    assert cache.key_scope_for("a"*64) is None
+    assert not cache.key_is_fresh("a"*64)
+    pull.revoked_key_fingerprints = ["a"*64]
+    cache.replace_from_pull(tenant, pull)
+    assert cache.tenant_for_fingerprint("a"*64) is None
