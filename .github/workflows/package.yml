@@ -77,14 +77,41 @@ jobs:
     permissions:
       actions: read
       packages: write
-    outputs:
-      digest: ${{ steps.registry.outputs.digest }}
     steps:
-      - id: registry
-        uses: hyperme-sh/.github/actions/publish-gateway-runtime@ac3729ba016bceea1425e11bdba6a4753fda9bf1
+      - name: Require the trusted gateway main push
+        shell: bash
+        run: |
+          [[ "$GITHUB_REPOSITORY_ID" == 1439103692 ]] || exit 1
+          [[ "$GITHUB_WORKFLOW_REF" == 'hyperme-sh/gateway/.github/workflows/package.yml@refs/heads/main' ]]
+          [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main ]]
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
-          cache-key: ${{ needs.package.outputs.cache-key }}
-          archive-sha256: ${{ needs.package.outputs.archive-sha256 }}
+          key: ${{ needs.package.outputs.cache-key }}
+          path: .gateway-transfer/image.tar
+          fail-on-cache-miss: true
+      - id: publish
+        shell: bash
+        env:
+          EXPECTED: ${{ needs.package.outputs.archive-sha256 }}
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED" =~ ^[a-f0-9]{64}$ ]]
+          dir="$GITHUB_WORKSPACE/.gateway-transfer"
+          archive="$dir/image.tar"
+          [[ -f "$archive" && ! -L "$archive" ]]
+          printf '%s  %s\n' "$EXPECTED" "$archive" | sha256sum --check --status
+          local_ref="docker-archive:$archive"
+          skopeo inspect --config "$local_ref" | jq -e --arg sha "$GITHUB_SHA" '
+            .os=="linux" and .architecture=="amd64" and
+            .config.Labels["org.opencontainers.image.source"]=="https://github.com/hyperme-sh/hypermesh-gateway" and
+            .config.Labels["org.opencontainers.image.revision"]==$sha' >/dev/null
+          private=$(mktemp -d "$RUNNER_TEMP/publisher.XXXXXX")
+          trap 'rm -rf -- "$private" "$dir"' EXIT
+          auth="$private/auth.json"
+          printf '%s' "$GHCR_TOKEN" | skopeo login --authfile "$auth" --username "$GITHUB_ACTOR" --password-stdin ghcr.io
+          repo=ghcr.io/hyperme-sh/hypermesh-gateway/runtime
+          skopeo copy --authfile "$auth" "$local_ref" "docker://$repo:sha-$GITHUB_SHA"
   mirror:
     needs: [tag, publish]
     permissions:
@@ -94,7 +121,7 @@ jobs:
     uses: ./.github/workflows/publish-azure-runtime.yml
     with:
       version: ${{ needs.tag.outputs.version }}
-      digest: ${{ needs.publish.outputs.digest }}
+
   remove-transfer:
     needs: [package, mirror]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
