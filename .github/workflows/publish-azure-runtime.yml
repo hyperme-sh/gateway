@@ -5,9 +5,6 @@ on:
       version:
         required: true
         type: string
-      digest:
-        required: true
-        type: string
 permissions: {}
 jobs:
   publish:
@@ -33,7 +30,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION_TAG: ${{ inputs.version }}
-          IMAGE_DIGEST: ${{ inputs.digest }}
           GHCR_IMAGE: ghcr.io/hyperme-sh/hypermesh-gateway/runtime
           ACR_NAME: ${{ vars.ACR_NAME }}
         run: |
@@ -47,9 +43,8 @@ jobs:
           printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           az acr login --name "$ACR_NAME" --expose-token --query accessToken -o tsv |
             docker login "${ACR_NAME}.azurecr.io" --username 00000000-0000-0000-0000-000000000000 --password-stdin
-          [[ "$IMAGE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
-          docker pull --platform linux/amd64 "$GHCR_IMAGE@$IMAGE_DIGEST"
-          revision=$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$GHCR_IMAGE@$IMAGE_DIGEST")
+          docker pull --platform linux/amd64 "$GHCR_IMAGE:sha-$GITHUB_SHA"
+          revision=$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$GHCR_IMAGE:sha-$GITHUB_SHA")
           [[ "$revision" == "$GITHUB_SHA" ]]
           bash scripts/mirror-test-image.sh
       - name: Remove job-local Azure configuration
