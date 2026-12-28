@@ -48,10 +48,15 @@ class KeyPolicy(Protocol):
 
 def key_scope_allows(cache, key, ticket):
     """Key scope comes from the authenticated owner check, never a header."""
-    if key is None:return True
+    delegated = getattr(ticket, "delegated_tenant_id", None) is not None
+    if key is None:
+        return not delegated
     import hashlib,os
     fingerprint=hashlib.sha256(key.encode()).hexdigest()
     scope=cache.key_scope_for(fingerprint)
+    if delegated and (scope is None or scope.purpose != "renter"
+                      or fingerprint not in ticket.delegated_key_fingerprints):
+        return False
     if scope is None:return os.environ.get('HYPERMESH_REQUIRE_KEY_SCOPE')!='1'
     return ticket is not None and ticket.renter_organization_id==scope.organization_id
 

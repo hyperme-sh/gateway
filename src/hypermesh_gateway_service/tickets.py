@@ -10,6 +10,7 @@ for at most ``key_ttl_s`` (default 60s) and purged when a pull drops it.
 
 from __future__ import annotations
 
+import os
 import time
 import uuid
 from dataclasses import dataclass, field, replace
@@ -42,6 +43,8 @@ class CachedTicket:
     activated_at: datetime | None = None
     renter_organization_id: uuid.UUID | None = None
     digest_meters: tuple[str, ...] = ()
+    delegated_tenant_id: uuid.UUID | None = None
+    delegated_key_fingerprints: tuple[str, ...] = ()
 
     @property
     def active(self) -> bool:
@@ -68,11 +71,29 @@ def _norm_fp(raw: str) -> str:
     return str(raw).strip().lower()
 
 
+TEST_MARKET = uuid.UUID("8f8e8d8c-7b6a-4a59-8c3d-2e1f0a9b8c7d")
+TEST_RECIPIENTS = {
+    uuid.UUID("5554b4d4-13c6-56d8-82b5-8502cb6fa20f"):
+        (uuid.UUID("38dbf2b5-9dcd-524a-945d-be71756e6d4e"), "llama-3.1-8b-q4"),
+    uuid.UUID("dc0c18ce-4f02-5cf7-9a0b-240d465d1ce9"):
+        (uuid.UUID("d7413821-719a-56e3-a95c-cd7abf4ee8be"), "llama-3.1-8b-q4-nx"),
+}
+
+
+def delegated_row(ticket):
+    flags = ("HYPERMESH_STARTUP_SCOPED_KEYS", "HYPERMESH_REQUIRE_KEY_VALIDATE",
+             "HYPERMESH_REQUIRE_KEY_SCOPE", "HYPERMESH_TEST_GATEWAY_DELEGATION")
+    return (all(os.environ.get(flag) == "1" for flag in flags)
+            and TEST_RECIPIENTS.get(ticket.delegated_tenant_id) ==
+            (ticket.renter_organization_id, ticket.catalog_id))
+
+
 class TicketCache:
     def __init__(self, *, key_ttl_s: float = 60.0, account_ledger=None) -> None:
         self.account_ledger = account_ledger
         self.key_ttl_s = key_ttl_s
         self._tickets: dict[tuple[uuid.UUID, uuid.UUID], CachedTicket] = {}
+        self._delegated: dict[tuple[uuid.UUID, uuid.UUID], CachedTicket] = {}
         self._revoked: dict[uuid.UUID, set[uuid.UUID]] = {}
         self._fingerprints: dict[uuid.UUID, set[str]] = {}
         self._ir_fingerprints: dict[uuid.UUID, set[str]] = {}
@@ -121,12 +142,16 @@ class TicketCache:
                 by_lease[lease_id] = tunnel
         stale = [key for key in self._tickets if key[0] == tenant_id]
         previous = {key[1]: self._tickets[key] for key in stale} if retain_known_peers else {}
+        if retain_known_peers and tenant_id == TEST_MARKET:
+            previous.update({lease: row for (_, lease), row in self._delegated.items()})
         for key in stale:
             del self._tickets[key]
         self._revoked[tenant_id] = set(pull.revoked_lease_ids)
         self.replace_revoked_keys(tenant_id, pull.revoked_key_fingerprints)
         self.accept_keys(tenant_id, pull.key_fingerprints)
         self.accept_ir_keys(tenant_id, pull.ir_key_fingerprints)
+        # Only the marketplace snapshot owns the physical peer and its delegation.
+        delegated = {}
         for ticket in pull.tickets:
             tunnel = by_lease.get(ticket.lease_id)
             enriched = ticket
@@ -142,6 +167,8 @@ class TicketCache:
             elif (
                 (prior := previous.get(ticket.lease_id)) is not None
                 and ticket.active
+                and ticket.delegated_tenant_id == prior.delegated_tenant_id
+                and ticket.renter_organization_id == prior.renter_organization_id
                 and ticket.lease_id not in self._revoked[tenant_id]
                 and ticket.assigned_gateway_id == prior.assigned_gateway_id
                 and ticket.device_id is not None
@@ -151,7 +178,14 @@ class TicketCache:
                 enriched = replace(
                     ticket, tunnel_id=prior.tunnel_id, peer_public_key=prior.peer_public_key,
                 )
-            self._tickets[(tenant_id, ticket.lease_id)] = enriched
+            recipient = ticket.delegated_tenant_id
+            if recipient is None:
+                self._tickets[(tenant_id, ticket.lease_id)] = enriched
+            elif (tenant_id == TEST_MARKET and delegated_row(ticket)
+                  and ticket.lease_id not in self._revoked[tenant_id]):
+                delegated[(recipient, ticket.lease_id)] = enriched
+        if tenant_id == TEST_MARKET:
+            self._delegated = delegated
 
     def replace_revoked_keys(self, tenant_id: uuid.UUID, fingerprints: Iterable[str]) -> None:
         revoked = {_norm_fp(item) for item in fingerprints if _norm_fp(item)}
@@ -244,10 +278,10 @@ class TicketCache:
         self._tickets[(tenant_id, ticket.lease_id)] = ticket
 
     def get(self, tenant_id: uuid.UUID, lease_id: uuid.UUID) -> CachedTicket | None:
-        return self._tickets.get((tenant_id, lease_id))
+        return self._tickets.get((tenant_id, lease_id)) or self._delegated.get((tenant_id, lease_id))
 
     def leases_for_tenant(self, tenant_id: uuid.UUID) -> list[CachedTicket]:
-        return [ticket for (tid, _lease_id), ticket in self._tickets.items() if tid == tenant_id]
+        return [ticket for (tid, _), ticket in (self._delegated | self._tickets).items() if tid == tenant_id]
 
     def honoring_leases(
         self, tenant_id: uuid.UUID, *, purposes: frozenset[str]
@@ -285,6 +319,13 @@ class TicketCache:
             gateway_id=ticket.assigned_gateway_id,
             revoked_lease_ids=self.revoked_lease_ids(tenant_id),
         )
+        if ticket.delegated_tenant_id is not None:
+            if (not delegated_row(ticket) or claims.tenant_id != tenant_id
+                    or ticket.delegated_tenant_id != tenant_id or claims.lease_id != lease_id
+                    or claims.device_id != ticket.device_id or claims.client_address != ticket.client_address
+                    or claims.purpose != "renter" or claims.contract_id != uuid.uuid5(lease_id, str(ticket.device_id))
+                    or lease_id in self.revoked_lease_ids(TEST_MARKET)):
+                raise TicketNotReady()
         if claims.tenant_id is not None and claims.tenant_id != tenant_id:
             raise TicketNotReady()
         return claims
