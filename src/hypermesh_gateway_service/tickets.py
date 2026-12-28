@@ -141,6 +141,8 @@ class TicketCache:
                 by_lease[lease_id] = tunnel
         stale = [key for key in self._tickets if key[0] == tenant_id]
         previous = {key[1]: self._tickets[key] for key in stale} if retain_known_peers else {}
+        if retain_known_peers and tenant_id == TEST_MARKET:
+            previous.update({lease: row for (_, lease), row in self._delegated.items()})
         for key in stale:
             del self._tickets[key]
         self._revoked[tenant_id] = set(pull.revoked_lease_ids)
@@ -164,6 +166,8 @@ class TicketCache:
             elif (
                 (prior := previous.get(ticket.lease_id)) is not None
                 and ticket.active
+                and ticket.delegated_tenant_id == prior.delegated_tenant_id
+                and ticket.renter_organization_id == prior.renter_organization_id
                 and ticket.lease_id not in self._revoked[tenant_id]
                 and ticket.assigned_gateway_id == prior.assigned_gateway_id
                 and ticket.device_id is not None

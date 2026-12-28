@@ -64,3 +64,19 @@ def test_signed_recipient_cannot_be_reassigned(cache, monkeypatch):
     monkeypatch.delenv("HYPERMESH_REQUIRE_KEY_VALIDATE")
     cache.replace_from_pull(TEST_MARKET, TicketPull([one], []))
     assert cache.get(renter, one.lease_id) is None
+
+
+def test_ticket_refresh_preserves_only_same_delegated_peer(cache):
+    from types import SimpleNamespace
+
+    tenant = next(iter(TEST_RECIPIENTS))
+    ticket = grant(tenant)
+    peer = SimpleNamespace(lease_id=ticket.lease_id, tunnel_id=uuid4(), peer_public_key="test-peer")
+    pull = TicketPull([ticket], [])
+    cache.replace_from_pull(TEST_MARKET, pull, tunnels=[peer])
+    cache.replace_from_pull(TEST_MARKET, pull, retain_known_peers=True)
+    current = cache.get(tenant, ticket.lease_id)
+    assert (current.tunnel_id, current.peer_public_key) == (peer.tunnel_id, peer.peer_public_key)
+    changed = replace(ticket, device_id=uuid4())
+    cache.replace_from_pull(TEST_MARKET, TicketPull([changed], []), retain_known_peers=True)
+    assert cache.get(tenant, ticket.lease_id).peer_public_key is None
