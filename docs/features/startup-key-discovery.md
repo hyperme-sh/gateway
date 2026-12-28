@@ -21,3 +21,6 @@ recipients can see only its assigned model under a validated renter key for
 its organization. Gateway verifies the signed tenant, lease, device, contract,
 address and purpose when honoring a ticket. A replacement marketplace snapshot
 removes absent and revoked grants. Recipient key refreshes cannot issue grants.
+
+The validated renter fingerprint must also occur in the delegated ticket
+row for that organization. It grants no access to marketplace tickets.

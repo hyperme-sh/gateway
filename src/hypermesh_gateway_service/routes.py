@@ -560,7 +560,8 @@ def _bind_renter_to_ticket(
     require_ticket_bound_grant(
         grant,
         ticket_tenant_id=claims.tenant_id or tenant_id,
-        key_fingerprints=cache.key_fingerprints(tenant_id),
+        key_fingerprints=(ticket.delegated_key_fingerprints if ticket and ticket.delegated_tenant_id
+                          else cache.key_fingerprints(tenant_id)),
         presented_key=presented_renter_key(request) if grant.kind == "api_key" else None,
     )
 

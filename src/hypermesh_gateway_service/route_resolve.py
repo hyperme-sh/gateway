@@ -54,7 +54,8 @@ def key_scope_allows(cache, key, ticket):
     import hashlib,os
     fingerprint=hashlib.sha256(key.encode()).hexdigest()
     scope=cache.key_scope_for(fingerprint)
-    if delegated and (scope is None or scope.purpose != "renter"):
+    if delegated and (scope is None or scope.purpose != "renter"
+                      or fingerprint not in ticket.delegated_key_fingerprints):
         return False
     if scope is None:return os.environ.get('HYPERMESH_REQUIRE_KEY_SCOPE')!='1'
     return ticket is not None and ticket.renter_organization_id==scope.organization_id

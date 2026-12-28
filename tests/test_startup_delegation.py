@@ -19,7 +19,7 @@ def cache(monkeypatch):
     return TicketCache()
 
 
-def grant(tenant):
+def grant(tenant, key=None):
     lease, device, gateway = uuid4(), uuid4(), uuid4()
     org, catalog = TEST_RECIPIENTS[tenant]
     claims = TicketClaims(lease_id=lease, device_id=device, gateway_id=gateway,
@@ -28,22 +28,25 @@ def grant(tenant):
                           tenant_id=tenant, purpose="renter", contract_id=uuid5(lease, str(device)))
     return CachedTicket(lease, sign_test_ticket(claims), claims.client_address, gateway, "active",
                         device_id=device, delegated_tenant_id=tenant, renter_organization_id=org,
+                        delegated_key_fingerprints=(renter_key_fingerprint(key),) if key else (),
                         catalog_id=catalog)
 
 
 def test_isolated_snapshot_and_revocation(cache):
     renter, control = TEST_RECIPIENTS
-    one, two = grant(renter), grant(control)
+    keys = {tenant: str(uuid4()) for tenant in TEST_RECIPIENTS}
+    one, two = grant(renter, keys[renter]), grant(control, keys[control])
     cache.replace_from_pull(TEST_MARKET, TicketPull([one, two], []))
     cache.replace_from_pull(renter, TicketPull([], []))
     assert cache.leases_for_tenant(TEST_MARKET) == []
     for tenant, expected in ((renter, one), (control, two)):
         assert cache.honoring_leases(tenant, purposes=frozenset({"renter"})) == [expected]
         assert not key_scope_allows(cache, None, expected)
-        key = str(uuid4())
+        key = keys[tenant]
         assert not key_scope_allows(cache, key, expected)
         cache.remember_key_scope(renter_key_fingerprint(key), expected.renter_organization_id, "renter")
         assert key_scope_allows(cache, key, expected)
+        assert not key_scope_allows(cache, key, replace(expected, delegated_key_fingerprints=()))
         assert not key_scope_allows(cache, key, two if expected == one else one)
     cache.replace_from_pull(TEST_MARKET, TicketPull([one, two], [one.lease_id]))
     assert cache.get(renter, one.lease_id) is None

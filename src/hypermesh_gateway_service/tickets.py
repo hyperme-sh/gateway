@@ -44,6 +44,7 @@ class CachedTicket:
     renter_organization_id: uuid.UUID | None = None
     digest_meters: tuple[str, ...] = ()
     delegated_tenant_id: uuid.UUID | None = None
+    delegated_key_fingerprints: tuple[str, ...] = ()
 
     @property
     def active(self) -> bool:
