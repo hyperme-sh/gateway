@@ -292,6 +292,8 @@ class HttpControlPlane:
                     catalog_admitted=bool(row.get("catalog_admitted")),
                     activated_at=_parse_dt(row.get("activated_at")),
                     digest_meters=tuple(row.get('digest_meters') or ()),
+                    delegated_tenant_id=(uuid.UUID(str(row["delegated_tenant_id"]))
+                                         if row.get("delegated_tenant_id") is not None else None),
                     renter_organization_id=uuid.UUID(str(row['renter_organization_id'])) if row.get('renter_organization_id') else None,
                 )
             )

@@ -552,7 +552,10 @@ def _bind_renter_to_ticket(
     cache: TicketCache,
 ) -> None:
     require_ticket_tenant(claims, tenant_id)
-    if grant.kind=='api_key' and not key_scope_allows(cache,presented_renter_key(request),cache.get(tenant_id,claims.lease_id)):
+    ticket = cache.get(tenant_id, claims.lease_id)
+    if (grant.kind == "api_key" or getattr(ticket, "delegated_tenant_id", None) is not None) and not key_scope_allows(
+        cache, presented_renter_key(request) if grant.kind == "api_key" else None, ticket
+    ):
         raise DoorError(403,LEASE_NOT_OWNED_MESSAGE,'lease_not_owned')
     require_ticket_bound_grant(
         grant,
@@ -572,7 +575,10 @@ def _bind_auditor_to_ticket(
     """IR classify binds an AIuditor key, never the renter fingerprint set."""
 
     require_ticket_tenant(claims, tenant_id)
-    if grant.kind=='api_key' and not key_scope_allows(cache,presented_renter_key(request),cache.get(tenant_id,claims.lease_id)):
+    ticket = cache.get(tenant_id, claims.lease_id)
+    if (grant.kind == "api_key" or getattr(ticket, "delegated_tenant_id", None) is not None) and not key_scope_allows(
+        cache, presented_renter_key(request) if grant.kind == "api_key" else None, ticket
+    ):
         raise DoorError(403,LEASE_NOT_OWNED_MESSAGE,'lease_not_owned')
     require_ticket_bound_grant(
         grant,
