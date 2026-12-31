@@ -83,3 +83,41 @@ def test_ticket_refresh_preserves_only_same_delegated_peer(cache):
     changed = replace(ticket, device_id=uuid4())
     cache.replace_from_pull(TEST_MARKET, TicketPull([changed], []), retain_known_peers=True)
     assert cache.get(tenant, ticket.lease_id).peer_public_key is None
+
+
+@pytest.mark.parametrize("tenant", TEST_RECIPIENTS)
+@pytest.mark.parametrize("unavailable", [False, True])
+async def test_chat_checks_marketplace_run_state(cache, app, http_client, monkeypatch, tenant, unavailable):
+    from unittest.mock import AsyncMock, call
+
+    from hypermesh_gateway_service import routes
+    from hypermesh_gateway_service.renter_auth import RenterGrant
+
+    key = "pk_test.renter-key"
+    ticket = replace(grant(tenant, key), path_b_state="green")
+    cache.replace_from_pull(TEST_MARKET, TicketPull([ticket], []))
+    cache.remember_key_scope(renter_key_fingerprint(key), ticket.renter_organization_id, "renter")
+    app.state.ticket_cache = cache
+    app.state.peer_up = True
+    door = (RenterGrant("api_key", "test"), tenant, ticket.lease_id)
+    monkeypatch.setattr(routes, "_open_door", AsyncMock(return_value=door))
+    screen = AsyncMock()
+    monkeypatch.setattr(routes, "_screen", screen)
+    monkeypatch.setattr(routes, "_load_policies", AsyncMock(return_value=[]))
+    read = AsyncMock(side_effect=[ValueError()] if unavailable else ["running", "paused"])
+    monkeypatch.setattr(app.state.control_plane, "lease_run_state", read)
+    proxy = AsyncMock()
+    monkeypatch.setattr(routes, "proxy_chat", proxy)
+
+    response = await http_client.post(
+        "/v1/chat/completions", headers={"Authorization": f"Bearer {key}"},
+        json={"messages": [{"role": "user", "content": "hi"}]},
+    )
+    assert response.status_code == (503 if unavailable else 409)
+    assert response.json()["error"]["code"] == ("run_control_unavailable" if unavailable else "run_paused")
+    assert read.await_args_list == [call(TEST_MARKET, ticket.lease_id)] * (1 if unavailable else 2)
+    if unavailable:
+        screen.assert_not_awaited()
+    else:
+        assert screen.await_args.kwargs["tenant_id"] == tenant
+    proxy.assert_not_awaited()

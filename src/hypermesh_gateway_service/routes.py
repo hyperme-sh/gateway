@@ -106,7 +106,7 @@ from hypermesh_gateway_service.verbs import (
     verb_store,
 )
 from hypermesh_gateway_service.tenants import MARKETPLACE_TENANT_ID
-from hypermesh_gateway_service.tickets import TicketCache
+from hypermesh_gateway_service.tickets import TEST_MARKET, TicketCache
 from hypermesh_gateway_service.wg import (
     apply_gateway, interface_identity_matches, peer_counters, peer_is_up, remove_peer, should_apply,
 )
@@ -1048,7 +1048,9 @@ async def _chat(request: Request, body: ChatCompletionRequest) -> StreamingRespo
         return relayed
     if not peer_up:
         raise instance_not_ready("peer_down")
-    await _gate_router_run(request, tenant_id, lease_id)
+    # Only the physical lease's run state belongs to the marketplace.
+    lease_tenant = TEST_MARKET if cached and cached.delegated_tenant_id == tenant_id else tenant_id
+    await _gate_router_run(request, lease_tenant, lease_id)
     body = _router_body(request, grant, tenant_id, body)
     await _screen(
         request, body, tenant_id=tenant_id, lease_id=lease_id, subject=grant.subject, door="chat"
@@ -1093,7 +1095,7 @@ async def _chat(request: Request, body: ChatCompletionRequest) -> StreamingRespo
             if gated is not None:
                 return gated
     runtime = getattr(request.app.state, "runtime_client", None)
-    await _gate_router_run(request, tenant_id, lease_id)
+    await _gate_router_run(request, lease_tenant, lease_id)
     reservation = _reserve_meter(request)
     try:
         proxied = await proxy_chat(
