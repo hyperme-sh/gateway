@@ -8,6 +8,14 @@ from hypermesh_gateway_service.control_plane import HttpControlPlane, startup_ke
 from hypermesh_gateway_service.tickets import TicketCache
 
 
+class Grant:
+    async def request(self, *, audience, scopes, request_id, deadline, send):
+        assert audience == "plane"
+        assert scopes == frozenset({"plane.gateway.index"})
+        assert request_id
+        return await send("service-test", request_id)
+
+
 FLAGS = ("HYPERMESH_STARTUP_SCOPED_KEYS", "HYPERMESH_REQUIRE_KEY_VALIDATE",
          "HYPERMESH_REQUIRE_KEY_SCOPE")
 
@@ -30,6 +38,7 @@ async def test_scoped_discovery_does_not_supply_validation(monkeypatch):
 
     for flag in FLAGS:
         monkeypatch.setenv(flag, "1")
+    monkeypatch.setattr("hypermesh_gateway_service.control_plane.service_client", Grant)
     monkeypatch.setattr(settings, "hypermesh_internal_token", "fixture")
     tenant = uuid4()
     own = dict(entry(), tenant_id=str(tenant))

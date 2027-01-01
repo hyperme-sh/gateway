@@ -327,18 +327,20 @@ class HttpControlPlane:
         )
 
     async def list_key_index(self) -> list[KeyIndexEntry]:
-        """Cross-tenant fingerprint index. Empty when the internal token is unset."""
-
-        from controlplane_api.config import settings
-
-        token = (settings.hypermesh_internal_token or "").strip()
-        if not token:
-            return []
+        """Fetch the index independently of the per-tenant ticket credential."""
+        tokens = service_client()
         try:
             async with httpx.AsyncClient(timeout=15.0) as client:
-                response = await client.get(
-                    f"{self._base}/api/v1/hypermesh/internal/renter-key-index",
-                    headers={"X-Internal-Token": token},
+                async def send(token, request_id):
+                    return await client.get(
+                        f"{self._base}/api/v1/hypermesh/internal/renter-key-index",
+                        headers={"Authorization": "Bearer " + token, "X-Request-ID": request_id},
+                    )
+
+                response = await tokens.request(
+                    audience="plane", scopes=frozenset({"plane.gateway.index"}),
+                    request_id=str(uuid.uuid4()), deadline=asyncio.get_running_loop().time() + 15,
+                    send=send,
                 )
         except httpx.HTTPError:
             return []
@@ -523,3 +525,12 @@ def resolve_control_plane(override: ControlPlane | None = None) -> ControlPlane:
     if not secret:
         return FakeControlPlane(service_secret="")
     return HttpControlPlane(base, secret)
+
+
+def service_client():
+    try:
+        from controlplane_identity.security.service_tokens import configured_client
+    except ImportError:
+        from fastapi import HTTPException
+        raise HTTPException(503, "Service token client unavailable") from None
+    return configured_client("svc-gateway", "GATEWAY_PRIVATE_KEY")
