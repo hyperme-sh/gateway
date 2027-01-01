@@ -313,3 +313,18 @@ async def test_rate_limit_precedes_peer_lookup(http_client, app, tenant_id, tena
     assert refused.status_code == 429
     assert refused.json()["detail"] == "rate limited"
     relay.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_service_outage_is_not_an_invalid_customer_key():
+    from fastapi import HTTPException
+
+    async def index():
+        raise HTTPException(503, "Service unavailable")
+
+    state = SimpleNamespace(ticket_cache=TicketCache(), control_plane=SimpleNamespace(list_key_index=index))
+    request = Request({"type": "http", "app": SimpleNamespace(state=state)})
+    for _ in range(2):
+        with pytest.raises(DoorError) as denied:
+            await _tenant_from_api_key(request, "pk_test.outage", ir=False)
+        assert denied.value.status_code == 503

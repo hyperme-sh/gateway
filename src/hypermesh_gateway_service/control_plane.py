@@ -15,6 +15,7 @@ from datetime import datetime
 from typing import Any, Protocol
 
 import httpx
+from fastapi import HTTPException
 
 from hypermesh_gateway_service.tickets import CachedTicket, TicketPull
 
@@ -343,7 +344,9 @@ class HttpControlPlane:
                     send=send,
                 )
         except httpx.HTTPError:
-            return []
+            raise HTTPException(503, "Key index unavailable") from None
+        if response.status_code == 503:
+            raise HTTPException(503, "Key index unavailable")
         if response.status_code >= 400:
             return []
         body = response.json()
@@ -531,6 +534,5 @@ def service_client():
     try:
         from controlplane_identity.security.service_tokens import configured_client
     except ImportError:
-        from fastapi import HTTPException
         raise HTTPException(503, "Service token client unavailable") from None
     return configured_client("svc-gateway", "GATEWAY_PRIVATE_KEY")
