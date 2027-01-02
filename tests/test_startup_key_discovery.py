@@ -73,3 +73,21 @@ async def test_rejected_index_grant_is_unavailable(monkeypatch, status):
     with pytest.raises(HTTPException) as error:
         await HttpControlPlane("https://plane.invalid", "fixture").list_key_index()
     assert error.value.status_code == 503
+
+
+@pytest.mark.parametrize("status,detail,expected", [
+    (503, "Missing or invalid KEYCLOAK_ISSUER", "Missing or invalid KEYCLOAK_ISSUER"),
+    (503, "KEYCLOAK_JWKS_URL must match KEYCLOAK_ISSUER", "KEYCLOAK_JWKS_URL must match KEYCLOAK_ISSUER"),
+    (503, "Invalid GATEWAY_PRIVATE_KEY", "Gateway key index unavailable"),
+    (503, "private", "Gateway key index unavailable"),
+    (403, "Missing or invalid KEYCLOAK_ISSUER", "Gateway key index unavailable"),
+])
+async def test_plane_index_error_is_bounded(monkeypatch, status, detail, expected):
+    from fastapi import HTTPException
+
+    monkeypatch.setattr("hypermesh_gateway_service.control_plane.service_client", Grant)
+    reply = httpx.Response(status, json={"detail": detail})
+    monkeypatch.setattr(httpx.AsyncClient, "get", AsyncMock(return_value=reply))
+    with pytest.raises(HTTPException) as error:
+        await HttpControlPlane("https://plane.invalid", "fixture").list_key_index()
+    assert error.value.detail == expected

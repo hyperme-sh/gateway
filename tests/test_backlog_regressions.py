@@ -328,3 +328,35 @@ async def test_service_outage_is_not_an_invalid_customer_key():
         with pytest.raises(DoorError) as denied:
             await _tenant_from_api_key(request, "pk_test.outage", ir=False)
         assert denied.value.status_code == 503
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("detail", [
+    "Supply exactly one of GATEWAY_PRIVATE_KEY or GATEWAY_PRIVATE_KEY_FILE",
+    "Missing or invalid KEYCLOAK_CLIENT_KEY_ID",
+    "Missing or invalid KEYCLOAK_ISSUER",
+    "KEYCLOAK_JWKS_URL must match KEYCLOAK_ISSUER",
+    "private",
+    None,
+])
+async def test_cached_index_error_preserves_only_named_settings(detail):
+    from unittest.mock import AsyncMock
+
+    from fastapi import HTTPException
+
+    failure = HTTPException(503, detail) if detail else TimeoutError()
+    index = AsyncMock(side_effect=[failure, []])
+    state = SimpleNamespace(ticket_cache=TicketCache(), control_plane=SimpleNamespace(list_key_index=index))
+    request = Request({"type": "http", "app": SimpleNamespace(state=state)})
+    for key in ("pk_test.first", "pk_test.second"):
+        with pytest.raises(DoorError) as error:
+            await _tenant_from_api_key(request, key, ir=False)
+        assert error.value.status_code == 503
+        assert error.value.code == "key_index_unavailable"
+        assert error.value.message == (detail if detail and detail != "private" else "Gateway key index unavailable")
+    index.assert_awaited_once()
+    state.key_index_retry_at = 0
+    with pytest.raises(DoorError) as error:
+        await _tenant_from_api_key(request, "pk_test.third", ir=False)
+    assert error.value.status_code == 401
+    assert index.await_count == 2
