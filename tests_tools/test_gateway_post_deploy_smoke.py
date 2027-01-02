@@ -25,13 +25,15 @@ def _load(name: str):
 
 smoke = _load("gateway_post_deploy_smoke")
 DEPLOYED = "a" * 40
-SUPPORTED = {"payment-service": "0.2.0"}
+SUPPORTED = {"hypermesh-gateway-service": "0.2.3"}
 
 
 def test_independently_advanced_peers_remain_compatible():
     rows = {"services": [{"service": "payment-service", "version": "v0.15.12", "git_sha": "b" * 40}]}
     assert smoke.incompatible_peers(rows, SUPPORTED) == ()
     rows["services"][0]["version"] = "v1.0.1"
+    assert smoke.incompatible_peers(rows, SUPPORTED) == ()
+    rows["services"][0]["error"] = "offline"
     assert smoke.incompatible_peers(rows, SUPPORTED) == ("payment-service",)
 
 
@@ -58,5 +60,5 @@ def test_wait_for_requested_plane_revision_without_matching_peer_build():
 
 @pytest.mark.parametrize("bad_version", ["1.0.0", "latest", 42])
 def test_reject_incompatible_or_invalid_version_evidence(bad_version):
-    rows = {"services": [{"service": "payment-service", "version": bad_version}]}
-    assert smoke.incompatible_peers(rows, SUPPORTED) == ("payment-service",)
+    rows = {"services": [{"service": "hypermesh-gateway", "version": bad_version}]}
+    assert smoke.incompatible_peers(rows, SUPPORTED) == ("hypermesh-gateway",)
