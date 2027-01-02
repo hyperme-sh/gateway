@@ -417,6 +417,10 @@ async def refresh_known_tenants(
             cache.note_key_index(
                 (entry.tenant_id, entry.fingerprint, entry.kind) for entry in entries
             )
+        except HTTPException as exc:
+            # Discovery outages affect unknown keys, not known tenant peer sync.
+            complete = exc.status_code == 503
+            logger.info("key index refresh skipped (HTTP %s)", exc.status_code)
         except Exception:
             complete = False
             logger.info("key index refresh skipped")

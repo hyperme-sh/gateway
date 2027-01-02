@@ -57,3 +57,18 @@ async def test_standalone_health_needs_no_caller_lease_or_credentials(http_clien
     monkeypatch.delenv("GATEWAY_REPLICA_NAME", raising=False)
     assert (await http_client.get("/health/live")).json() == {"status": "live"}
     assert (await http_client.get("/health/ready")).json() == {"status": "ready"}
+
+
+@pytest.mark.asyncio
+async def test_index_outage_preserves_known_peer_sync(control_plane, tenant_id, monkeypatch):
+    from fastapi import HTTPException
+    from unittest.mock import AsyncMock
+
+    cache = TicketCache()
+    cache.watch(tenant_id)
+    index = AsyncMock(side_effect=HTTPException(503, "Index unavailable"))
+    monkeypatch.setattr(control_plane, "list_key_index", index)
+    assert await refresh_known_tenants(control_plane, cache)
+    index.assert_awaited_once()
+    monkeypatch.setattr(control_plane, "list_tunnels", AsyncMock(side_effect=RuntimeError()))
+    assert not await refresh_known_tenants(control_plane, cache)
