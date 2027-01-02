@@ -15,7 +15,7 @@ dependencies = [
     "cryptography>=44.0.0",
     "controlplane-api @ git+https://github.com/hyperme-sh/controlplane-api.git@v0.23.0",
     "controlplane-tenancy @ git+https://github.com/hyperme-sh/controlplane-tenancy.git@v0.14.0",
-    "controlplane-identity @ git+https://github.com/hyperme-sh/controlplane-identity.git@3df881a9d24f934e9f491cb4cf45aafd7a5c2f9d",
+    "controlplane-identity @ git+https://github.com/hyperme-sh/controlplane-identity.git@v0.16.2",
     "controlplane-db @ git+https://github.com/hyperme-sh/controlplane-db.git@v0.1.0",
     "controlplane-events @ git+https://github.com/hyperme-sh/controlplane-events.git@v0.1.2",
 ]
@@ -47,4 +47,4 @@ asyncio_default_fixture_loop_scope = "function"
 markers = ["synthetic: ticket and mock-host chat completions (hermetic)"]
 
 [tool.uv]
-override-dependencies = ["controlplane-identity @ git+https://github.com/hyperme-sh/controlplane-identity.git@3df881a9d24f934e9f491cb4cf45aafd7a5c2f9d"]
+override-dependencies = ["controlplane-identity @ git+https://github.com/hyperme-sh/controlplane-identity.git@v0.16.2"]

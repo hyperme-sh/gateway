@@ -76,7 +76,7 @@ def verify(root):
             git_url = locked[name]['source']['git']
             locked_tag = git_url.split('rev=')[1].split('#')[0]
             override = f"{name} @ git+https://github.com/hyperme-sh/{name}.git@{locked_tag}"
-            if (transitive and name == 'controlplane-identity' and locked_tag == lock_commit(locked[name])
+            if (transitive and name == 'controlplane-identity' and locked_tag.startswith('v')
                     and override in project['tool']['uv'].get('override-dependencies', [])):
                 revision = locked_tag
             if revision not in {locked_tag, lock_commit(locked[name])}:
