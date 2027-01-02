@@ -21,6 +21,34 @@ from fastapi import HTTPException
 from hypermesh_gateway_service.tickets import CachedTicket, TicketPull
 
 
+INDEX_UNAVAILABLE = "Gateway key index unavailable"
+ISSUER_ERRORS = (
+    "Missing or invalid KEYCLOAK_ISSUER",
+    "KEYCLOAK_JWKS_URL must match KEYCLOAK_ISSUER",
+)
+INDEX_ERRORS = (
+    *ISSUER_ERRORS,
+    "Supply exactly one of GATEWAY_PRIVATE_KEY or GATEWAY_PRIVATE_KEY_FILE",
+    "Invalid GATEWAY_PRIVATE_KEY",
+    "Missing or invalid KEYCLOAK_CLIENT_KEY_ID",
+    "Missing or invalid KEYCLOAK_CLIENT_PRIVATE_KEY",
+    "KEYCLOAK_CLIENT_PRIVATE_KEY must use P-384",
+)
+
+
+def plane_index_error(response: httpx.Response) -> str:
+    """Only Plane's fixed verifier configuration errors may reach callers."""
+    if response.status_code == 503 and len(response.content) <= 1024:
+        try:
+            body = response.json()
+        except (ValueError, RecursionError):
+            return INDEX_UNAVAILABLE
+        for message in ISSUER_ERRORS:
+            if body == {"detail": message}:
+                return message
+    return INDEX_UNAVAILABLE
+
+
 @dataclass(frozen=True)
 class KeyIndexEntry:
     fingerprint: str
@@ -345,9 +373,9 @@ class HttpControlPlane:
                     send=send,
                 )
         except httpx.HTTPError:
-            raise HTTPException(503, "Key index unavailable") from None
+            raise HTTPException(503, INDEX_UNAVAILABLE) from None
         if response.status_code in (401, 403, 503):
-            raise HTTPException(503, "Key index unavailable")
+            raise HTTPException(503, plane_index_error(response))
         if response.status_code >= 400:
             return []
         body = response.json()

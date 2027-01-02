@@ -41,7 +41,7 @@ from hypermesh_gateway_service.errors import (
     model_not_found_message,
     no_active_lease_message,
 )
-from hypermesh_gateway_service.control_plane import ControlPlane, GatewayTunnel
+from hypermesh_gateway_service.control_plane import INDEX_ERRORS, INDEX_UNAVAILABLE, ControlPlane, GatewayTunnel
 from hypermesh_gateway_service.inbox import (
     ApprovalInbox,
     InboxUnavailable,
@@ -689,16 +689,19 @@ async def _tenant_from_api_key(
         request.app.state.key_index_lock = lock
     async with lock:
         if time.monotonic() >= getattr(request.app.state, "key_index_retry_at", 0):
-            request.app.state.key_index_unavailable = False
+            request.app.state.key_index_error = None
             if list_index is not None:
                 try:
                     async with asyncio.timeout(5.0):
                         entries = list(await list_index())
                     _note_index(cache, entries)
                 except HTTPException as exc:
-                    request.app.state.key_index_unavailable = exc.status_code == 503
+                    if exc.status_code == 503:
+                        request.app.state.key_index_error = (
+                            exc.detail if exc.detail in INDEX_ERRORS else INDEX_UNAVAILABLE
+                        )
                 except TimeoutError:
-                    request.app.state.key_index_unavailable = True
+                    request.app.state.key_index_error = INDEX_UNAVAILABLE
                 except Exception:
                     logger.info("key index refresh skipped")
             try:
@@ -712,8 +715,8 @@ async def _tenant_from_api_key(
                 request.app.state.key_index_retry_at = time.monotonic() + 5.0
     hinted = _cached_key_tenant(cache, fingerprint, ir=ir)
     if hinted is None:
-        if getattr(request.app.state, "key_index_unavailable", False):
-            raise DoorError(503, UNAVAILABLE_MESSAGE, "key_index_unavailable")
+        if message := getattr(request.app.state, "key_index_error", None):
+            raise DoorError(503, message, "key_index_unavailable")
         raise DoorError(401, INVALID_API_KEY_MESSAGE, "invalid_api_key")
     try:
         await refresh_assignments(plane, cache, hinted)
