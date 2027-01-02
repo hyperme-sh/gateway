@@ -417,6 +417,10 @@ async def refresh_known_tenants(
             cache.note_key_index(
                 (entry.tenant_id, entry.fingerprint, entry.kind) for entry in entries
             )
+        except HTTPException as exc:
+            # Discovery outages affect unknown keys, not known tenant peer sync.
+            complete = exc.status_code == 503
+            logger.info("key index refresh skipped (HTTP %s)", exc.status_code)
         except Exception:
             complete = False
             logger.info("key index refresh skipped")
@@ -685,11 +689,16 @@ async def _tenant_from_api_key(
         request.app.state.key_index_lock = lock
     async with lock:
         if time.monotonic() >= getattr(request.app.state, "key_index_retry_at", 0):
+            request.app.state.key_index_unavailable = False
             if list_index is not None:
                 try:
                     async with asyncio.timeout(5.0):
                         entries = list(await list_index())
                     _note_index(cache, entries)
+                except HTTPException as exc:
+                    request.app.state.key_index_unavailable = exc.status_code == 503
+                except TimeoutError:
+                    request.app.state.key_index_unavailable = True
                 except Exception:
                     logger.info("key index refresh skipped")
             try:
@@ -703,6 +712,8 @@ async def _tenant_from_api_key(
                 request.app.state.key_index_retry_at = time.monotonic() + 5.0
     hinted = _cached_key_tenant(cache, fingerprint, ir=ir)
     if hinted is None:
+        if getattr(request.app.state, "key_index_unavailable", False):
+            raise DoorError(503, UNAVAILABLE_MESSAGE, "key_index_unavailable")
         raise DoorError(401, INVALID_API_KEY_MESSAGE, "invalid_api_key")
     try:
         await refresh_assignments(plane, cache, hinted)

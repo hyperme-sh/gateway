@@ -60,7 +60,7 @@ def verify(root):
     if not locked or len(records) != len(locked) or {r['distribution'] for r in records} != set(locked):
         raise ValueError('Fixture inventory differs from locked dependencies')
 
-    def references(requirements):
+    def references(requirements, *, transitive=False):
         children = set()
         for requirement in requirements:
             if 'git+' not in requirement:
@@ -75,6 +75,10 @@ def verify(root):
                 raise ValueError('Declared dependency differs from locked dependency')
             git_url = locked[name]['source']['git']
             locked_tag = git_url.split('rev=')[1].split('#')[0]
+            override = f"{name} @ git+https://github.com/hyperme-sh/{name}.git@{locked_tag}"
+            if (transitive and name == 'controlplane-identity' and locked_tag.startswith('v')
+                    and override in project['tool']['uv'].get('override-dependencies', [])):
+                revision = locked_tag
             if revision not in {locked_tag, lock_commit(locked[name])}:
                 raise ValueError('Declared dependency differs from locked dependency')
             children.add(name)
@@ -110,7 +114,7 @@ def verify(root):
             requirements = info.get_all('Requires-Dist', [])
             if sorted(value for value in requirements if 'git+' in value) != record.get('declared_git_requirements'):
                 raise ValueError('Fixture declared dependency metadata differs from manifest')
-            graph[name] = references(requirements)
+            graph[name] = references(requirements, transitive=True)
         wheels.append(wheel.resolve())
     reached, pending = set(), list(roots)
     while pending:

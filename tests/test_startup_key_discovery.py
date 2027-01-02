@@ -8,6 +8,14 @@ from hypermesh_gateway_service.control_plane import HttpControlPlane, startup_ke
 from hypermesh_gateway_service.tickets import TicketCache
 
 
+class Grant:
+    async def request(self, *, audience, scopes, request_id, deadline, send):
+        assert audience == "plane"
+        assert scopes == frozenset({"plane.gateway.index"})
+        assert request_id
+        return await send("service-test", request_id)
+
+
 FLAGS = ("HYPERMESH_STARTUP_SCOPED_KEYS", "HYPERMESH_REQUIRE_KEY_VALIDATE",
          "HYPERMESH_REQUIRE_KEY_SCOPE")
 
@@ -30,6 +38,7 @@ async def test_scoped_discovery_does_not_supply_validation(monkeypatch):
 
     for flag in FLAGS:
         monkeypatch.setenv(flag, "1")
+    monkeypatch.setattr("hypermesh_gateway_service.control_plane.service_client", Grant)
     monkeypatch.setattr(settings, "hypermesh_internal_token", "fixture")
     tenant = uuid4()
     own = dict(entry(), tenant_id=str(tenant))
@@ -53,3 +62,14 @@ async def test_scoped_discovery_does_not_supply_validation(monkeypatch):
     pull.revoked_key_fingerprints = ["a"*64]
     cache.replace_from_pull(tenant, pull)
     assert cache.tenant_for_fingerprint("a"*64) is None
+
+
+@pytest.mark.parametrize("status", [401, 403, 503])
+async def test_rejected_index_grant_is_unavailable(monkeypatch, status):
+    from fastapi import HTTPException
+
+    monkeypatch.setattr("hypermesh_gateway_service.control_plane.service_client", Grant)
+    monkeypatch.setattr(httpx.AsyncClient, "get", AsyncMock(return_value=httpx.Response(status)))
+    with pytest.raises(HTTPException) as error:
+        await HttpControlPlane("https://plane.invalid", "fixture").list_key_index()
+    assert error.value.status_code == 503
