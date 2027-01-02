@@ -15,6 +15,7 @@ from datetime import datetime
 from typing import Any, Protocol
 
 import httpx
+from controlplane_identity.security.service_tokens import configured_client
 from fastapi import HTTPException
 
 from hypermesh_gateway_service.tickets import CachedTicket, TicketPull
@@ -531,8 +532,4 @@ def resolve_control_plane(override: ControlPlane | None = None) -> ControlPlane:
 
 
 def service_client():
-    try:
-        from controlplane_identity.security.service_tokens import configured_client
-    except ImportError:
-        raise HTTPException(503, "Service token client unavailable") from None
     return configured_client("svc-gateway", "GATEWAY_PRIVATE_KEY")
