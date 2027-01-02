@@ -346,7 +346,7 @@ class HttpControlPlane:
                 )
         except httpx.HTTPError:
             raise HTTPException(503, "Key index unavailable") from None
-        if response.status_code == 503:
+        if response.status_code in (401, 403, 503):
             raise HTTPException(503, "Key index unavailable")
         if response.status_code >= 400:
             return []
