@@ -64,6 +64,9 @@ async def test_index_outage_preserves_known_peer_sync(control_plane, tenant_id, 
     from fastapi import HTTPException
     from unittest.mock import AsyncMock
 
+    monkeypatch.setenv(wireguard_host.SOCKET_ENV, "/run/gateway/fixture.sock")
+    monkeypatch.setenv("HYPERMESH_WG_EXPECTED_PUBLIC_KEY", "A" * 43 + "=")
+    monkeypatch.setattr(wireguard_host, "identity", lambda expected: expected)
     cache = TicketCache()
     cache.watch(tenant_id)
     index = AsyncMock(side_effect=HTTPException(503, "Index unavailable"))
