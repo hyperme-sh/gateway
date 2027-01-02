@@ -64,11 +64,21 @@ uv run --frozen "${run_options[@]}" python scripts/verify_wheel.py "$scratch/dis
 uv export --frozen "${export_options[@]}" --no-emit-project --format requirements-txt --output-file "$scratch/requirements.txt" >/dev/null
 uv venv --python 3.13 "$scratch/venv"
 uv pip sync --python "$scratch/venv/bin/python" "$scratch/requirements.txt"
+# The frozen export already resolves project overrides to Git revisions.
+# Re-reading pyproject here adds a conflicting tag for the same source.
+install_from_export() {
+  uv pip install --no-config --python "$1" --overrides "$2" "$scratch"/dist/*.whl
+}
 if (( ${#fixture_wheels[@]} )); then
   bash scripts/install-qualified.sh "$scratch/venv/bin/python" "$scratch"/dist/*.whl
+  # Exercise the main installation path in a separate, disposable environment.
+  uv export --frozen --no-emit-project --format requirements-txt --output-file "$scratch/full.txt" >/dev/null
+  uv venv --python 3.13 "$scratch/standalone"
+  install_from_export "$scratch/standalone/bin/python" "$scratch/full.txt"
+  uv pip check --no-config --python "$scratch/standalone/bin/python"
 else
-uv pip uninstall --python "$scratch/venv/bin/python" controlplane-core controlplane-api controlplane-tenancy controlplane-identity controlplane-db controlplane-events operator-ban-store hypermesh-ticket
-uv pip install --python "$scratch/venv/bin/python" --overrides "$scratch/requirements.txt" "$scratch"/dist/*.whl
+  uv pip uninstall --python "$scratch/venv/bin/python" controlplane-core controlplane-api controlplane-tenancy controlplane-identity controlplane-db controlplane-events operator-ban-store hypermesh-ticket
+  install_from_export "$scratch/venv/bin/python" "$scratch/requirements.txt"
 fi
 cp -R tests "$scratch/"
 (cd "$scratch" && "$scratch/venv/bin/python" -I -m pytest -c /dev/null -o asyncio_mode=auto -o asyncio_default_fixture_loop_scope=function tests "${test_selection[@]}" --junitxml="$scratch/wheel.xml")
