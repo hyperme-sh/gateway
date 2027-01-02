@@ -236,7 +236,8 @@ def main(argv: list[str] | None = None) -> int:
         print(result.detail, file=sys.stderr)
         return 1
     policy_path = Path(__file__).resolve().parents[1] / ".github/version-policy.json"
-    supported_versions = json.loads(policy_path.read_text())["owned_dependency_versions"]
+    version = json.loads(policy_path.read_text())["versions"]["pyproject.toml"]
+    supported_versions = {"hypermesh-gateway-service": version}
     result = wait_rollout(
         UrllibPlane(args.api_base),
         expected=expected,
